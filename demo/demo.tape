@@ -29,7 +29,7 @@ Enter
 Sleep 600ms
 Type "./nightly-backup.sh"
 Enter
-Wait+Screen@60s /finished: success/
+Wait+Screen@60s /(?m)^Backup finished: success/
 Sleep 1800ms
 Enter
 Type "# 2. Is it really good? Restore it and check every file on our list."
@@ -70,7 +70,7 @@ Enter
 Sleep 600ms
 Type `sed -i "s/ --exclude '\*.csv'//" nightly-backup.sh && ./nightly-backup.sh`
 Enter
-Wait+Screen@60s /finished: success/
+Wait+Screen@60s /(?m)^Backup finished: success/
 Sleep 2500ms
 Hide
 Type "clear"

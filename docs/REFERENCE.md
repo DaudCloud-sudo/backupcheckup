@@ -170,7 +170,7 @@ Point the node_exporter textfile collector at `/var/lib/backupcheckup/<name>/`, 
 
 ## Upgrading from `rhel-recovery-verifier`
 
-v0.5 renames everything and changes nothing else. Manifests, app profiles and exit codes stay the same.
+v0.5 changes names, not behaviour. Manifests, app profiles and exit codes stay the same.
 
 | Was | Now |
 |---|---|
@@ -179,4 +179,11 @@ v0.5 renames everything and changes nothing else. Manifests, app profiles and ex
 | `/opt/rhel-recovery-verifier`, `/etc/rhel-recovery-verifier`, `/var/lib/recovery-drill` | `/opt/backupcheckup`, `/etc/backupcheckup`, `/var/lib/backupcheckup` |
 | metrics `recovery_drill_*` in `recovery_drill.prom` | `backupcheckup_*` in `backupcheckup.prom` |
 
-With scheduled drills: disable the old timers, run the new `systemd/install.sh`, copy your manifests and `.env` files to `/etc/backupcheckup` (update `MANIFEST=`), give the group `backupcheckup` read access to them, the restic password file and a local repository, then enable `backupcheckup@<name>.timer`. Update your alert rules to the new metric names. The installer never touches the old files.
+With scheduled drills: disable the old timers, run the new `systemd/install.sh`, copy your manifests and `.env` files to `/etc/backupcheckup` (update `MANIFEST=`), give the group `backupcheckup` read access to them, the restic password file and a local repository, then enable `backupcheckup@<name>.timer`. The installer never touches the old files.
+
+Monitoring needs two changes, or your alerts go quiet:
+
+1. Point the node_exporter textfile collector (or your symlink) at `/var/lib/backupcheckup/<name>/backupcheckup.prom`. The old file is no longer updated.
+2. Use the new metric names in your alert rules, then check that Prometheus shows `backupcheckup_last_run_timestamp_seconds`.
+
+To keep the last success time as well, copy the old `recovery_drill.prom` to the new path before the first drill. The tool still reads the old name.

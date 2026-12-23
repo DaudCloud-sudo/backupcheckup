@@ -4,8 +4,8 @@
 # points at the folder the last drill printed, to keep the commands short.
 # shellcheck shell=bash
 demo_repo=$PWD
-lab=/tmp/demo
-rm -rf "$lab" && mkdir -p "$lab/drills" && cp -R "$demo_repo/examples/documents-app" "$lab/app"
+lab=${DEMO_LAB:?start this with demo/make-video.sh}
+mkdir -p "$lab/drills" && cp -R "$demo_repo/examples/documents-app" "$lab/app"
 cp "$demo_repo/examples/documents-app.profile.json" "$lab/profile.json"
 cd "$lab" || return
 export RESTIC_REPOSITORY=$lab/repo RESTIC_PASSWORD_FILE=$lab/password RESTIC_CACHE_DIR=$lab/cache

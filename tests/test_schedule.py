@@ -107,6 +107,19 @@ class ScheduledDrillTests(DrillHarness):
         self.assertEqual(failed['backupcheckup_checks{drill="app",status="failed"}'], 1)
         self.assertEqual([p.name for p in self.tmp.glob(".drill.prom.*")], [])
 
+    def test_last_success_survives_the_rename_from_recovery_drill(self):
+        metrics = self.tmp / "drill.prom"
+        old = 'recovery_drill_last_success_timestamp_seconds{drill="app"}'
+        metrics.write_text(f"{old} 1700000000.000\n")
+        code, _, _ = self.drill(
+            "--name", "app", "--metrics-file", str(metrics), mode="missing_file"
+        )
+        self.assertEqual(code, EXIT_FAILED)
+        text, values = self.prom()
+        name = 'backupcheckup_last_success_timestamp_seconds{drill="app"}'
+        self.assertEqual(values[name], 1700000000)
+        self.assertNotIn("recovery_drill", text)
+
     def test_no_success_metric_before_first_pass(self):
         metrics = str(self.tmp / "drill.prom")
         code, _, _ = self.drill("--metrics-file", metrics, mode="wrong_password")

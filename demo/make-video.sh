@@ -8,6 +8,9 @@ cd "$(dirname "$0")/.."
 out=demo/out
 rm -rf "$out" && mkdir -p "$out/frames"
 
+DEMO_LAB=$(mktemp -d /tmp/demo.XXXXXX)
+export DEMO_LAB
+trap 'rm -rf "$DEMO_LAB"' EXIT
 vhs demo/demo.tape
 for card in intro outro; do rsvg-convert -w 1280 -h 720 "demo/$card.svg" -o "$out/$card.png"; done
 
