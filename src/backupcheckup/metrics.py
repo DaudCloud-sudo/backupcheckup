@@ -10,7 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from backupcheckup.report import write_text_atomic
+from backupcheckup.checks import ERROR, FAILED, NOT_RUN, PASSED
+from backupcheckup.report import EXIT_ERROR, write_text_atomic
 
 PREFIX = "backupcheckup"
 # Written until v0.4. Still read, so an upgrade keeps the last success time.
@@ -64,6 +65,16 @@ def render_metrics(report: dict, name: str, now: float, last_success: float | No
     for status, count in report["summary"].items():
         gauge("checks", count, f'status="{status}"')
     return "\n".join(lines) + "\n"
+
+
+def write_error_metrics(path: Path, name: str, now: float, seconds: float) -> None:
+    """Record a drill that stopped before it could produce a report."""
+    report = {
+        "exit_code": EXIT_ERROR,
+        "run": {"duration_seconds": round(seconds, 6)},
+        "summary": dict.fromkeys((PASSED, FAILED, ERROR, NOT_RUN), 0),
+    }
+    write_metrics(path, report, name, now)
 
 
 def write_metrics(path: Path, report: dict, name: str, now: float) -> None:

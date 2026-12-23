@@ -139,21 +139,34 @@ def prune_runs(workdir: Path, keep: int, current: Path | None) -> list[str]:
     """
     runs = []
     for child in workdir.iterdir():
-        if RUN_DIR_RE.match(child.name) and _is_real_dir(child):
+        if RUN_DIR_RE.fullmatch(child.name) and _is_real_dir(child):
             runs.append(child)
     runs.sort(key=lambda path: path.name)  # names start with a timestamp
-    keep_set = set(runs[-keep:]) if keep > 0 else set()
+    # Compare names: 'current' may be absolute while 'workdir' is relative.
+    keep_set = {run.name for run in runs[-keep:]} if keep > 0 else set()
     if current is not None:
-        keep_set.add(current)
+        keep_set.add(current.name)
     warnings = []
     for run in runs:
-        if run in keep_set:
+        if run.name in keep_set:
             continue
         try:
             remove_tree(run)
         except OSError as exc:
             warnings.append(f"retention: could not remove {run}: {exc}")
     return warnings
+
+
+def _remove_restore(outcome: DrillOutcome) -> None:
+    target = outcome.run_dir / "restore"
+    try:
+        if target.exists():
+            remove_tree(target)
+        outcome.cleanup = "removed"
+    except OSError as exc:
+        outcome.cleanup = "failed"
+        if outcome.error is None:
+            outcome.error = f"cleanup failed: could not remove {target}: {exc}"
 
 
 def run_drill(
@@ -223,17 +236,10 @@ def run_drill(
             outcome.stages.append(
                 {"name": name, "status": STAGE_SKIPPED, "duration_seconds": 0.0}
             )
+        # Also after an unexpected failure: restored data must not stay behind.
+        if cleanup and outcome.run_dir is not None:
+            _remove_restore(outcome)
 
-    if cleanup and outcome.run_dir is not None:
-        target = outcome.run_dir / "restore"
-        try:
-            if target.exists():
-                remove_tree(target)
-            outcome.cleanup = "removed"
-        except OSError as exc:
-            outcome.cleanup = "failed"
-            if outcome.error is None:
-                outcome.error = f"cleanup failed: could not remove {target}: {exc}"
     if keep is not None and workdir.is_dir():
         try:
             outcome.warnings.extend(prune_runs(workdir, keep, outcome.run_dir))
