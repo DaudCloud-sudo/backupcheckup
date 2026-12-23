@@ -72,7 +72,7 @@ def _reject_constant(name: str) -> None:
     raise ManifestError(f"unsupported JSON value {name}")
 
 
-def _check_keys(obj: dict, allowed: set[str], where: str) -> None:
+def check_keys(obj: dict, allowed: set[str], where: str) -> None:
     missing = allowed - obj.keys()
     unknown = obj.keys() - allowed
     if missing:
@@ -85,7 +85,7 @@ def parse_manifest(data: object) -> Manifest:
     """Validate decoded JSON and return a Manifest."""
     if not isinstance(data, dict):
         raise ManifestError("manifest must be a JSON object")
-    _check_keys(data, _TOP_KEYS, "manifest")
+    check_keys(data, _TOP_KEYS, "manifest")
 
     version = data["schema_version"]
     if type(version) is not int or version != SCHEMA_VERSION:
@@ -111,7 +111,7 @@ def parse_manifest(data: object) -> Manifest:
         where = f"files[{index}]"
         if not isinstance(item, dict):
             raise ManifestError(f"{where} must be an object")
-        _check_keys(item, _ENTRY_KEYS, where)
+        check_keys(item, _ENTRY_KEYS, where)
         path, digest, mode = item["path"], item["sha256"], item["mode"]
         try:
             validate_contract_path(path)
@@ -129,15 +129,15 @@ def parse_manifest(data: object) -> Manifest:
     return Manifest(fixture_version, tuple(entries))
 
 
-def load_manifest(path: Path) -> tuple[Manifest, str]:
-    """Read and validate a manifest file. Return it and its SHA-256."""
+def read_json_file(path: Path, what: str) -> tuple[object, str]:
+    """Strictly decode a JSON file. Return the data and the file's SHA-256."""
     try:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_MANIFEST_BYTES + 1)
     except OSError as exc:
-        raise ManifestError(f"cannot read manifest {path}: {exc.strerror}") from None
+        raise ManifestError(f"cannot read {what} {path}: {exc.strerror}") from None
     if len(raw) > MAX_MANIFEST_BYTES:
-        raise ManifestError(f"manifest {path} exceeds {MAX_MANIFEST_BYTES} bytes")
+        raise ManifestError(f"{what} {path} exceeds {MAX_MANIFEST_BYTES} bytes")
     try:
         data = json.loads(
             raw.decode("utf-8"),
@@ -145,10 +145,16 @@ def load_manifest(path: Path) -> tuple[Manifest, str]:
             parse_constant=_reject_constant,
         )
     except UnicodeDecodeError:
-        raise ManifestError(f"manifest {path} is not valid UTF-8") from None
+        raise ManifestError(f"{what} {path} is not valid UTF-8") from None
     except json.JSONDecodeError as exc:
-        raise ManifestError(f"manifest {path} is not valid JSON: {exc}") from None
-    return parse_manifest(data), hashlib.sha256(raw).hexdigest()
+        raise ManifestError(f"{what} {path} is not valid JSON: {exc}") from None
+    return data, hashlib.sha256(raw).hexdigest()
+
+
+def load_manifest(path: Path) -> tuple[Manifest, str]:
+    """Read and validate a manifest file. Return it and its SHA-256."""
+    data, digest = read_json_file(path, "manifest")
+    return parse_manifest(data), digest
 
 
 def create_manifest(
