@@ -183,7 +183,14 @@ With scheduled drills: disable the old timers, run the new `systemd/install.sh`,
 
 Monitoring needs two changes, or your alerts go quiet:
 
-1. Point the node_exporter textfile collector (or your symlink) at `/var/lib/backupcheckup/<name>/backupcheckup.prom`. The old file is no longer updated.
+1. Point the node_exporter textfile collector at the folder `/var/lib/backupcheckup/<name>/`. If you use a symlink, link to `backupcheckup.prom` in that folder. The old file is no longer updated.
 2. Use the new metric names in your alert rules, then check that Prometheus shows `backupcheckup_last_run_timestamp_seconds`.
 
-To keep the last success time as well, copy the old `recovery_drill.prom` to the new path before the first drill. The tool still reads the old name.
+To keep the last success time as well, copy the old file before you enable the new timer. The tool still reads the old metric name:
+
+```bash
+sudo install -d -o backupcheckup -g backupcheckup /var/lib/backupcheckup/<name>
+sudo install -m 0644 -o backupcheckup -g backupcheckup \
+  /var/lib/recovery-drill/<name>/recovery_drill.prom \
+  /var/lib/backupcheckup/<name>/backupcheckup.prom
+```

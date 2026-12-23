@@ -19,7 +19,7 @@
 
 <p align="center"><a href="https://github.com/DaudCloud-sudo/backupcheckup/releases/download/v0.5.0/backupcheckup-demo.mp4"><img src="docs/assets/demo.gif" alt="Demo video: the backup reports success and every listed file matches, but the restored app does not start. After fixing the backup, both checks pass." width="92%"></a></p>
 
-<p align="center"><sub>A real run with restic and rootless Podman, 75 seconds. <a href="https://github.com/DaudCloud-sudo/backupcheckup/releases/download/v0.5.0/backupcheckup-demo.mp4">Download the video (MP4)</a></sub></p>
+<p align="center"><sub>A real run with restic and rootless Podman, about 75 seconds. <a href="https://github.com/DaudCloud-sudo/backupcheckup/releases/download/v0.5.0/backupcheckup-demo.mp4">Download the video (MP4)</a></sub></p>
 
 ## What it adds to a backup exit code
 
@@ -135,7 +135,7 @@ Alpha software with no known production users. RHEL 9 is covered by a UBI 9 cont
 - **RHEL 10.3** VMware guest, SELinux **enforcing**, restic 0.20.0: a good backup passed; restores with a missing, changed, wrong-mode or symlinked file were each caught, as was a backup that excluded a folder; a wrong password returned exit 2. The repository was left byte-for-byte unchanged.
 - **systemd on RHEL 10 (UBI init container):** `install.sh`, then scheduled drills as the service user (then called `recovery-drill`) with the full sandbox. A good backup passed. A backup missing a folder failed the unit (exit 1). Metrics kept the last success time. The repository was byte-identical afterwards.
 - **CI on every change:** Red Hat UBI 9 (Python 3.9) and UBI 10 (Python 3.12), Ubuntu (Python 3.12, 3.13), lint, package build, real-restic integration tests and both demos, the second with real rootless Podman.
-- **`app-check` with SELinux enforcing:** CI boots an AlmaLinux 10 VM (RHEL-compatible) and runs the tests and `demo-app.sh` there as an ordinary user. It has not been run on a RHEL host yet.
+- **SELinux enforcing, on every change:** CI boots an AlmaLinux 10 VM (RHEL-compatible). It runs the `app-check` tests and `demo-app.sh` as an ordinary user, then installs the systemd units: a good backup passes, and a backup missing a folder fails the unit. `app-check` has not been run on a RHEL host yet.
 
 ## Roadmap
 
@@ -143,6 +143,7 @@ Alpha software with no known production users. RHEL 9 is covered by a UBI 9 cont
 - [x] **v0.2:** `drill`: restic restore into a fresh folder, timeouts, read-only repository access, stage-by-stage report
 - [x] **v0.3:** scheduled drills: hardened systemd timer, retention, Prometheus metrics
 - [x] **v0.4:** `app-check`: start the restored app in rootless Podman, offline, and compare the documents it serves
+- [x] **v0.5:** new name, BackupCheckup, and a demo video
 - [ ] **Manifest per snapshot:** so files that change legitimately don't fail the next drill
 - [ ] **Scheduled app check:** in its own systemd unit, without weakening the drill's sandbox
 
