@@ -10,8 +10,8 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from rhel_recovery_verifier import __version__
-from rhel_recovery_verifier.checks import ERROR, FAILED, NOT_RUN, PASSED, CheckResult
+from backupcheckup import __version__
+from backupcheckup.checks import ERROR, FAILED, NOT_RUN, PASSED, CheckResult
 
 REPORT_SCHEMA_VERSION = 1
 
@@ -87,7 +87,7 @@ def build_report(
     }
     report = {
         "schema_version": REPORT_SCHEMA_VERSION,
-        "tool": {"name": "rhel-recovery-verifier", "version": __version__},
+        "tool": {"name": "backupcheckup", "version": __version__},
         "scope": "file_recovery" if application is None else "application_recovery",
         "status": status,
         "exit_code": exit_code,

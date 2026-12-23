@@ -10,10 +10,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 command -v restic >/dev/null || {
   echo "demo: restic not found (RHEL: sudo dnf install restic, from EPEL)" >&2; exit 2; }
-if command -v rhel-recovery-verifier >/dev/null; then
-  rrv() { rhel-recovery-verifier "$@"; }
+if command -v backupcheckup >/dev/null; then
+  tool() { backupcheckup "$@"; }
 else
-  rrv() { PYTHONPATH="$here/../src" python3 -m rhel_recovery_verifier "$@"; }
+  tool() { PYTHONPATH="$here/../src" python3 -m backupcheckup "$@"; }
 fi
 
 lab=$(mktemp -d)
@@ -25,7 +25,7 @@ mkdir "$lab/drills"
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 drill() {
   set +e
-  rrv drill --manifest "$lab/manifest.json" --snapshot latest \
+  tool drill --manifest "$lab/manifest.json" --snapshot latest \
     --workdir "$lab/drills" --cleanup "$@"
   code=$?
   set -e
@@ -35,7 +35,7 @@ step "Prepare source data and record expectations BEFORE any backup"
 cp -R "$here/fixture-v1" "$lab/source"
 chmod 0640 "$lab/source/config/app.conf"
 chmod 0644 "$lab/source/data/records.csv" "$lab/source/uploads/sample.txt"
-rrv create-manifest --source "$lab/source" \
+tool create-manifest --source "$lab/source" \
   --fixture-version fixture-v1 -o "$lab/manifest.json" \
   config/app.conf data/records.csv uploads/sample.txt
 head -c 32 /dev/urandom | base64 > "$lab/password"

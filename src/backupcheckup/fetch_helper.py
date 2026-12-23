@@ -39,7 +39,7 @@ def fetch(port, url, deadline):
     try:
         # A socket timeout restarts with every byte; the alarm does not.
         signal.setitimer(signal.ITIMER_REAL, remaining)
-        headers = {"Accept-Encoding": "identity", "User-Agent": "recovery-app-check"}
+        headers = {"Accept-Encoding": "identity", "User-Agent": "backupcheckup"}
         connection.request("GET", url, headers=headers)
         response = connection.getresponse()
         result["status"] = response.status

@@ -3,12 +3,12 @@
 ## Commands
 
 ```text
-rhel-recovery-verifier create-manifest --source DIR --fixture-version LABEL -o FILE [--force] PATH...
-rhel-recovery-verifier verify --manifest FILE --root DIR [--report FILE] [--snapshot-id ID] [--format text|json]
-rhel-recovery-verifier drill  --manifest FILE --snapshot ID|latest --workdir DIR [--repo REPO] [--password-file F]
+backupcheckup create-manifest --source DIR --fixture-version LABEL -o FILE [--force] PATH...
+backupcheckup verify --manifest FILE --root DIR [--report FILE] [--snapshot-id ID] [--format text|json]
+backupcheckup drill  --manifest FILE --snapshot ID|latest --workdir DIR [--repo REPO] [--password-file F]
                               [--payload-subdir REL] [--timeout SEC] [--restic BIN] [--report FILE] [--cleanup] [--format text|json]
                               [--keep N] [--name NAME] [--metrics-file FILE]
-rhel-recovery-verifier app-check --manifest FILE --root DIR --app FILE --workdir DIR [--start-timeout SEC] [--timeout SEC]
+backupcheckup app-check --manifest FILE --root DIR --app FILE --workdir DIR [--start-timeout SEC] [--timeout SEC]
                               [--podman BIN] [--report FILE] [--snapshot-id ID] [--format text|json]
 ```
 
@@ -137,33 +137,46 @@ All gauges carry `drill="<name>"`.
 
 | Metric | Meaning |
 |---|---|
-| `recovery_drill_last_run_timestamp_seconds` | Unix time the last drill finished |
-| `recovery_drill_last_success_timestamp_seconds` | Unix time of the last drill that passed; carried over while later drills fail, absent until the first pass |
-| `recovery_drill_exit_code` | `0` passed, `1` failed, `2` error |
-| `recovery_drill_duration_seconds` | Duration of the last drill |
-| `recovery_drill_checks{status=...}` | Checks in the last drill by status (`passed`, `failed`, `error`, `not_run`) |
+| `backupcheckup_last_run_timestamp_seconds` | Unix time the last drill finished |
+| `backupcheckup_last_success_timestamp_seconds` | Unix time of the last drill that passed; carried over while later drills fail, absent until the first pass |
+| `backupcheckup_exit_code` | `0` passed, `1` failed, `2` error |
+| `backupcheckup_duration_seconds` | Duration of the last drill |
+| `backupcheckup_checks{status=...}` | Checks in the last drill by status (`passed`, `failed`, `error`, `not_run`) |
 
 Example alerts:
 
 ```yaml
 - alert: RecoveryDrillFailing
-  expr: recovery_drill_exit_code != 0
+  expr: backupcheckup_exit_code != 0
 - alert: NoSuccessfulRecoveryDrill
-  expr: time() - recovery_drill_last_success_timestamp_seconds > 2 * 86400
+  expr: time() - backupcheckup_last_success_timestamp_seconds > 2 * 86400
 ```
 
-Point the node_exporter textfile collector at `/var/lib/recovery-drill/<name>/`, or symlink the file into its directory.
+Point the node_exporter textfile collector at `/var/lib/backupcheckup/<name>/`, or symlink the file into its directory.
 
 ## systemd
 
 | File | Installed to | Purpose |
 |---|---|---|
-| `systemd/install.sh` | | creates user `recovery-drill`, venv `/opt/rhel-recovery-verifier`, config dir `/etc/rhel-recovery-verifier` (0750 root:recovery-drill), installs the units; safe to re-run to upgrade |
-| `recovery-drill@.service` | `/etc/systemd/system/` | one drill: `--snapshot ${SNAPSHOT} --keep ${KEEP} --cleanup --metrics-file`, work dir `/var/lib/recovery-drill/<name>` |
-| `recovery-drill@.timer` | `/etc/systemd/system/` | `OnCalendar=daily`, `RandomizedDelaySec=1h`, `Persistent=true` |
-| `example.env` | `/etc/rhel-recovery-verifier/` | template for `<name>.env`: `MANIFEST`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, optional `SNAPSHOT`, `TIMEOUT`, `KEEP` |
+| `systemd/install.sh` | | creates user `backupcheckup`, venv `/opt/backupcheckup`, config dir `/etc/backupcheckup` (0750 root:backupcheckup), installs the units; safe to re-run to upgrade |
+| `backupcheckup@.service` | `/etc/systemd/system/` | one drill: `--snapshot ${SNAPSHOT} --keep ${KEEP} --cleanup --metrics-file`, work dir `/var/lib/backupcheckup/<name>` |
+| `backupcheckup@.timer` | `/etc/systemd/system/` | `OnCalendar=daily`, `RandomizedDelaySec=1h`, `Persistent=true` |
+| `example.env` | `/etc/backupcheckup/` | template for `<name>.env`: `MANIFEST`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, optional `SNAPSHOT`, `TIMEOUT`, `KEEP` |
 
-- **Access the drill user needs:** read access to the manifest, the env file and the restic password file (group `recovery-drill`, mode 0640). For a local repository it also needs read access to the repository and search (`x`) access to every parent directory. `restic init` creates a missing parent as 0700. Remote repositories need only the credentials. It never needs write access to the repository.
-- **Sandbox:** `ProtectSystem=strict` (everything read-only except `/var/lib/recovery-drill/<name>` and `/var/cache/recovery-drill/<name>`), `ProtectHome=read-only`, `PrivateTmp`, `NoNewPrivileges`, an empty capability set, kernel and namespace protections, and `UMask=0077`. `systemd-analyze security` rates it 3.7 OK.
+- **Access the drill user needs:** read access to the manifest, the env file and the restic password file (group `backupcheckup`, mode 0640). For a local repository it also needs read access to the repository and search (`x`) access to every parent directory. `restic init` creates a missing parent as 0700. Remote repositories need only the credentials. It never needs write access to the repository.
+- **Sandbox:** `ProtectSystem=strict` (everything read-only except `/var/lib/backupcheckup/<name>` and `/var/cache/backupcheckup/<name>`), `ProtectHome=read-only`, `PrivateTmp`, `NoNewPrivileges`, an empty capability set, kernel and namespace protections, and `UMask=0077`. `systemd-analyze security` rates it 3.7 OK.
 - **Priority:** `Nice=10` and `IOSchedulingClass=idle`. A `TimeoutStartSec=6h` backstop sits above the drill's own `TIMEOUT`.
-- **Change the schedule:** `systemctl edit recovery-drill@<name>.timer`, then add `[Timer]`, `OnCalendar=` (empty, to reset) and your schedule.
+- **Change the schedule:** `systemctl edit backupcheckup@<name>.timer`, then add `[Timer]`, `OnCalendar=` (empty, to reset) and your schedule.
+
+## Upgrading from `rhel-recovery-verifier`
+
+v0.5 renames everything and changes nothing else. Manifests, app profiles and exit codes stay the same.
+
+| Was | Now |
+|---|---|
+| command and package `rhel-recovery-verifier` | `backupcheckup` |
+| `recovery-drill@<name>.service` and `.timer`, user `recovery-drill` | `backupcheckup@<name>`, user `backupcheckup` |
+| `/opt/rhel-recovery-verifier`, `/etc/rhel-recovery-verifier`, `/var/lib/recovery-drill` | `/opt/backupcheckup`, `/etc/backupcheckup`, `/var/lib/backupcheckup` |
+| metrics `recovery_drill_*` in `recovery_drill.prom` | `backupcheckup_*` in `backupcheckup.prom` |
+
+With scheduled drills: disable the old timers, run the new `systemd/install.sh`, copy your manifests and `.env` files to `/etc/backupcheckup` (update `MANIFEST=`), give the group `backupcheckup` read access to them, the restic password file and a local repository, then enable `backupcheckup@<name>.timer`. Update your alert rules to the new metric names. The installer never touches the old files.

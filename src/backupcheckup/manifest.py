@@ -22,7 +22,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from rhel_recovery_verifier.checks import (
+from backupcheckup.checks import (
     format_mode,
     required_file,
     sha256_file,

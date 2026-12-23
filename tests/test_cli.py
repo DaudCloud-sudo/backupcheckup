@@ -9,8 +9,8 @@ from unittest import mock
 
 from support import FIXTURE, IS_ROOT, TempDirTestCase, manifest_dict, write_tree
 
-from rhel_recovery_verifier import __version__
-from rhel_recovery_verifier.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
+from backupcheckup import __version__
+from backupcheckup.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
 
 
 def run(argv):
@@ -47,7 +47,7 @@ class BasicCliTests(unittest.TestCase):
 
     def test_module_entry_point(self):
         result = subprocess.run(
-            [sys.executable, "-m", "rhel_recovery_verifier", "--version"],
+            [sys.executable, "-m", "backupcheckup", "--version"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -206,7 +206,7 @@ class VerifyCommandTests(TempDirTestCase):
 
     def test_unexpected_exception_exits_2(self):
         with mock.patch(
-            "rhel_recovery_verifier.cli.verify_entry", side_effect=RuntimeError("boom")
+            "backupcheckup.cli.verify_entry", side_effect=RuntimeError("boom")
         ):
             code, _, err = self.verify()
         self.assertEqual(code, EXIT_ERROR)

@@ -4,7 +4,7 @@ import unittest
 
 from support import FIXTURE, TempDirTestCase, manifest_dict, write_tree
 
-from rhel_recovery_verifier.manifest import (
+from backupcheckup.manifest import (
     MAX_MANIFEST_BYTES,
     ManifestError,
     create_manifest,

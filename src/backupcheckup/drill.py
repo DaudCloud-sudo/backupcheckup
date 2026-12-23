@@ -17,14 +17,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rhel_recovery_verifier.checks import (
+from backupcheckup.checks import (
     NOT_RUN,
     list_extra_files,
     validate_contract_path,
     verify_entry,
 )
-from rhel_recovery_verifier.manifest import Manifest
-from rhel_recovery_verifier.restic import Restic, ResticError, redact_repository
+from backupcheckup.manifest import Manifest
+from backupcheckup.restic import Restic, ResticError, redact_repository
 
 STAGE_PASSED = "passed"
 STAGE_ERROR = "error"

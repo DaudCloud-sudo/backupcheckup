@@ -1,27 +1,27 @@
 # Recovery drill for one protected system. Instance name = config name:
-#   /etc/rhel-recovery-verifier/<name>.env  ->  recovery-drill@<name>.service
+#   /etc/backupcheckup/<name>.env  ->  backupcheckup@<name>.service
 [Unit]
 Description=Recovery drill: restore and verify backup (%i)
-Documentation=https://github.com/DaudCloud-sudo/rhel-recovery-verifier
+Documentation=https://github.com/DaudCloud-sudo/backupcheckup
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
-User=recovery-drill
-Group=recovery-drill
+User=backupcheckup
+Group=backupcheckup
 
 # Defaults; the per-drill file overrides them.
 Environment=SNAPSHOT=latest TIMEOUT=3600 KEEP=14
-EnvironmentFile=/etc/rhel-recovery-verifier/%i.env
-Environment=RESTIC_CACHE_DIR=%C/recovery-drill/%i
+EnvironmentFile=/etc/backupcheckup/%i.env
+Environment=RESTIC_CACHE_DIR=%C/backupcheckup/%i
 
-StateDirectory=recovery-drill/%i
-CacheDirectory=recovery-drill/%i
-ExecStart=/opt/rhel-recovery-verifier/bin/rhel-recovery-verifier drill \
+StateDirectory=backupcheckup/%i
+CacheDirectory=backupcheckup/%i
+ExecStart=/opt/backupcheckup/bin/backupcheckup drill \
     --name %i --manifest ${MANIFEST} --snapshot ${SNAPSHOT} \
-    --workdir %S/recovery-drill/%i --timeout ${TIMEOUT} --keep ${KEEP} --cleanup \
-    --metrics-file %S/recovery-drill/%i/recovery_drill.prom
+    --workdir %S/backupcheckup/%i --timeout ${TIMEOUT} --keep ${KEEP} --cleanup \
+    --metrics-file %S/backupcheckup/%i/backupcheckup.prom
 
 # Backstop above the drill's own --timeout.
 TimeoutStartSec=6h

@@ -21,11 +21,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rhel_recovery_verifier.app_profile import AppProfile, Document
-from rhel_recovery_verifier.checks import FAILED, NOT_RUN, PASSED, CheckResult
-from rhel_recovery_verifier.drill import remove_tree
-from rhel_recovery_verifier.podman import Podman, PodmanError
-from rhel_recovery_verifier.process import last_line, run_command
+from backupcheckup.app_profile import AppProfile, Document
+from backupcheckup.checks import FAILED, NOT_RUN, PASSED, CheckResult
+from backupcheckup.drill import remove_tree
+from backupcheckup.podman import Podman, PodmanError
+from backupcheckup.process import last_line, run_command
 
 CHECK_APP = "app_running"
 CHECK_DOCUMENT = "served_sha256"
@@ -126,7 +126,7 @@ class _Run:
         self.profile = profile
         self.start_timeout = start_timeout
         self.timeout = timeout
-        self.name = f"rrv-app-check-{secrets.token_hex(6)}"
+        self.name = f"backupcheckup-app-{secrets.token_hex(6)}"
         self.outcome = AppOutcome()
 
     @contextlib.contextmanager

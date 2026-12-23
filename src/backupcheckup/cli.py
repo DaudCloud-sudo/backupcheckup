@@ -17,19 +17,19 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from rhel_recovery_verifier import __version__
-from rhel_recovery_verifier.app_check import run_app_check
-from rhel_recovery_verifier.app_profile import load_app_profile
-from rhel_recovery_verifier.checks import list_extra_files, verify_entry
-from rhel_recovery_verifier.drill import run_drill
-from rhel_recovery_verifier.manifest import (
+from backupcheckup import __version__
+from backupcheckup.app_check import run_app_check
+from backupcheckup.app_profile import load_app_profile
+from backupcheckup.checks import list_extra_files, verify_entry
+from backupcheckup.drill import run_drill
+from backupcheckup.manifest import (
     ManifestError,
     create_manifest,
     load_manifest,
 )
-from rhel_recovery_verifier.metrics import write_metrics
-from rhel_recovery_verifier.podman import Podman
-from rhel_recovery_verifier.report import (
+from backupcheckup.metrics import write_metrics
+from backupcheckup.podman import Podman
+from backupcheckup.report import (
     EXIT_ERROR,
     EXIT_FAILED,
     EXIT_PASSED,
@@ -38,7 +38,7 @@ from rhel_recovery_verifier.report import (
     render_summary,
     write_json_atomic,
 )
-from rhel_recovery_verifier.restic import Restic
+from backupcheckup.restic import Restic
 
 __all__ = ["EXIT_ERROR", "EXIT_FAILED", "EXIT_PASSED", "main"]
 
@@ -137,7 +137,7 @@ def _fail_output(report: dict, message: str) -> None:
     report["status"] = STATUS_ERROR
     report["exit_code"] = EXIT_ERROR
     report["warnings"].append(message)
-    print(f"rhel-recovery-verifier: error: {message}", file=sys.stderr)
+    print(f"backupcheckup: error: {message}", file=sys.stderr)
 
 
 def _write_report(report: dict, report_path: Path | None) -> None:
@@ -292,7 +292,7 @@ def _cmd_app_check(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="rhel-recovery-verifier",
+        prog="backupcheckup",
         description="Verify that a restored backup meets a declared recovery contract.",
         epilog="Exit codes: 0 passed, 1 a required check failed, 2 run incomplete.",
     )

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="rhel-recovery-verifier: your backup says success. Prove you can restore." width="100%">
+  <img src="docs/assets/banner.svg" alt="BackupCheckup: your backup says success. Prove you can restore." width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/DaudCloud-sudo/rhel-recovery-verifier/actions/workflows/ci.yml"><img src="https://github.com/DaudCloud-sudo/rhel-recovery-verifier/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/DaudCloud-sudo/backupcheckup/actions/workflows/ci.yml"><img src="https://github.com/DaudCloud-sudo/backupcheckup/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/RHEL-9%20%7C%2010-ee0000" alt="RHEL 9 | 10">
   <img src="https://img.shields.io/badge/python-3.9%2B-3776ab?logo=python&logoColor=white" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/dependencies-0-3ddc84" alt="Zero dependencies">
@@ -12,7 +12,7 @@
 
 **A backup that was never test-restored is a hope, not a plan.** A required folder was excluded, a file changed silently, or the restored data has permissions the service can't read. The backup log said *success* every night.
 
-**rhel-recovery-verifier** checks a test restore before you need the real one. It compares every required file against a manifest recorded **before** the backup (exact SHA-256 content and exact Linux permissions) and returns one result: an exit code for scripts and a JSON report for people. Then it can start the restored app and check that it serves the right documents.
+**BackupCheckup is a regular check-up for your [restic](https://restic.net) backups.** It restores one into a fresh folder and compares every required file against a manifest recorded **before** the backup (exact SHA-256 content and exact Linux permissions). Then it can start the restored app and check that it serves the right documents. You get one result: an exit code for scripts and a JSON report for people.
 
 - **For engineers:** one command restores a restic snapshot into a fresh folder, verifies it and exits `0` `1` `2` with a JSON report. Needs Python 3.9+ and restic; no Python packages.
 - **For the record:** with the daily timer enabled, each run leaves a dated JSON report (the newest 14 are kept by default). Metrics are written for Prometheus; you add the alert rule.
@@ -21,7 +21,7 @@
 
 ## What it adds to a backup exit code
 
-| | Backup job says "OK" | **rhel-recovery-verifier** |
+| | Backup job says "OK" | **BackupCheckup** |
 |---|:---:|:---:|
 | The files *your service needs* are in the restore | ❌ not checked | ✅ every required file |
 | Content matches what existed before the backup | ❌ | ✅ SHA-256 per file |
@@ -49,7 +49,7 @@
 Needs `python3` and `restic` (RHEL: `sudo dnf install restic`, from EPEL).
 
 ```bash
-git clone https://github.com/DaudCloud-sudo/rhel-recovery-verifier.git && cd rhel-recovery-verifier
+git clone https://github.com/DaudCloud-sudo/backupcheckup.git && cd backupcheckup
 ./examples/demo.sh
 ```
 
@@ -63,13 +63,13 @@ To use the tool on your own data, install it: `python3 -m pip install --user .`
 
 ```bash
 # 1. Once, before backups: record what a good restore must contain
-rhel-recovery-verifier create-manifest --source /srv/app --fixture-version 2026-12-06 \
+backupcheckup create-manifest --source /srv/app --fixture-version 2026-12-06 \
   -o /etc/recovery/app.manifest.json  config/app.conf data/records.csv uploads/invoice.pdf
 
 # 2. Any time (or from cron): restore the latest snapshot into a fresh folder and verify it
 export RESTIC_REPOSITORY=/backup/restic RESTIC_PASSWORD_FILE=/etc/restic/password
-rhel-recovery-verifier drill --manifest /etc/recovery/app.manifest.json \
-  --snapshot latest --workdir /var/lib/recovery-drills --cleanup
+backupcheckup drill --manifest /etc/recovery/app.manifest.json \
+  --snapshot latest --workdir /var/lib/restore-drills --cleanup
 ```
 
 `drill` resolves `latest` to an exact snapshot ID and records it. It restores into a new folder under `--workdir`, calling restic with `--no-lock` so your repository is never written to. It kills restic if it exceeds `--timeout` (default 1 hour), and writes `report.json` next to the restore. Already restored the files yourself? Use `verify --manifest … --root <restored dir>` instead.
@@ -95,7 +95,7 @@ A manifest only knows the files you thought of. If the backup missed one you nev
 #  "documents": [{"url": "/documents/1", "path": "uploads/invoice.pdf"}]}
 
 # run the drill without --cleanup; it prints where the files were restored to
-rhel-recovery-verifier app-check --manifest /etc/recovery/app.manifest.json \
+backupcheckup app-check --manifest /etc/recovery/app.manifest.json \
   --root <restored dir> --app app.profile.json --workdir /var/tmp
 ```
 
@@ -107,29 +107,29 @@ rhel-recovery-verifier app-check --manifest /etc/recovery/app.manifest.json \
 ## Run it every day
 
 ```bash
-sudo ./systemd/install.sh     # user recovery-drill, venv in /opt, units, /etc/rhel-recovery-verifier
-cd /etc/rhel-recovery-verifier
-sudo /opt/rhel-recovery-verifier/bin/rhel-recovery-verifier create-manifest --source /srv/app \
+sudo ./systemd/install.sh     # user backupcheckup, venv in /opt, units, /etc/backupcheckup
+cd /etc/backupcheckup
+sudo /opt/backupcheckup/bin/backupcheckup create-manifest --source /srv/app \
   --fixture-version "$(date +%F)" -o app.manifest.json  config/app.conf data/records.csv
 sudo cp example.env app.env   # set MANIFEST, RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE
 # the drill user must read the manifest, the restic password and a local repository (incl. its parent dirs)
-sudo chgrp recovery-drill app.manifest.json /etc/restic/password && sudo chmod 0640 app.manifest.json /etc/restic/password
-sudo systemctl start recovery-drill@app.service          # first drill now
-sudo systemctl enable --now recovery-drill@app.timer     # then daily
+sudo chgrp backupcheckup app.manifest.json /etc/restic/password && sudo chmod 0640 app.manifest.json /etc/restic/password
+sudo systemctl start backupcheckup@app.service          # first drill now
+sudo systemctl enable --now backupcheckup@app.timer     # then daily
 ```
 
-- **One instance per system:** `recovery-drill@<name>` reads `/etc/rhel-recovery-verifier/<name>.env`.
-- **Least privilege:** it runs as the unprivileged `recovery-drill` user in a systemd sandbox where the whole OS, including your backups, is read-only. It runs at low CPU and I/O priority.
-- **A bad backup is a failed unit:** exit `1` or `2` marks `recovery-drill@app.service` failed, so your existing systemd monitoring sees it. Details are in `journalctl -u recovery-drill@app`.
+- **One instance per system:** `backupcheckup@<name>` reads `/etc/backupcheckup/<name>.env`.
+- **Least privilege:** it runs as the unprivileged `backupcheckup` user in a systemd sandbox where the whole OS, including your backups, is read-only. It runs at low CPU and I/O priority.
+- **A bad backup is a failed unit:** exit `1` or `2` marks `backupcheckup@app.service` failed, so your existing systemd monitoring sees it. Details are in `journalctl -u backupcheckup@app`.
 - **Bounded disk use:** restored files are deleted after each drill. The newest 14 reports are kept (`KEEP`).
-- **Alert on silence, not only on failure:** `/var/lib/recovery-drill/<name>/recovery_drill.prom` feeds the node_exporter textfile collector. Alert on `time() - recovery_drill_last_success_timestamp_seconds > 2*86400`.
+- **Alert on silence, not only on failure:** `/var/lib/backupcheckup/<name>/backupcheckup.prom` feeds the node_exporter textfile collector. Alert on `time() - backupcheckup_last_success_timestamp_seconds > 2*86400`.
 
 ## Tested on
 
 Alpha software with no known production users. RHEL 9 is covered by a UBI 9 container in CI, not by a RHEL 9 host.
 
 - **RHEL 10.3** VMware guest, SELinux **enforcing**, restic 0.20.0: a good backup passed; restores with a missing, changed, wrong-mode or symlinked file were each caught, as was a backup that excluded a folder; a wrong password returned exit 2. The repository was left byte-for-byte unchanged.
-- **systemd on RHEL 10 (UBI init container):** `install.sh`, then scheduled drills as `recovery-drill` with the full sandbox. A good backup passed. A backup missing a folder failed the unit (exit 1). Metrics kept the last success time. The repository was byte-identical afterwards.
+- **systemd on RHEL 10 (UBI init container):** `install.sh`, then scheduled drills as `backupcheckup` with the full sandbox. A good backup passed. A backup missing a folder failed the unit (exit 1). Metrics kept the last success time. The repository was byte-identical afterwards.
 - **CI on every change:** Red Hat UBI 9 (Python 3.9) and UBI 10 (Python 3.12), Ubuntu (Python 3.12, 3.13), lint, package build, real-restic integration tests and both demos, the second with real rootless Podman.
 - **`app-check` with SELinux enforcing:** CI boots an AlmaLinux 10 VM (RHEL-compatible) and runs the tests and `demo-app.sh` there as an ordinary user. It has not been run on a RHEL host yet.
 
@@ -141,6 +141,14 @@ Alpha software with no known production users. RHEL 9 is covered by a UBI 9 cont
 - [x] **v0.4:** `app-check`: start the restored app in rootless Podman, offline, and compare the documents it serves
 - [ ] **Manifest per snapshot:** so files that change legitimately don't fail the next drill
 - [ ] **Scheduled app check:** in its own systemd unit, without weakening the drill's sandbox
+
+## How it is made
+
+- **Idea, design and architecture decisions:** [Daud](https://github.com/DaudCloud-sudo), the owner of this project.
+- **Code:** written with AI coding agents. Since v0.4, a second AI (OpenAI Codex) reviews the changes.
+- **Trust the tests, not the author:** every change must pass the checks listed under [Tested on](#tested-on), and you can run both demos yourself.
+
+Until v0.4 this project was called `rhel-recovery-verifier`. Coming from there? See [Upgrading](docs/REFERENCE.md#upgrading-from-rhel-recovery-verifier).
 
 ## License
 

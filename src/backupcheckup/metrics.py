@@ -10,9 +10,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from rhel_recovery_verifier.report import write_text_atomic
+from backupcheckup.report import write_text_atomic
 
-PREFIX = "recovery_drill"
+PREFIX = "backupcheckup"
 _HELP = {
     "last_run_timestamp_seconds": "Unix time the last drill finished.",
     "last_success_timestamp_seconds": "Unix time of the last drill that passed.",
