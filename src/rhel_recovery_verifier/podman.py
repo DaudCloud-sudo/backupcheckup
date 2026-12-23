@@ -64,8 +64,10 @@ class Podman:
     def ensure_image(self, image: str, timeout: float) -> str:
         """Pull the image if it is not present. Return its ID."""
         found = self._run(["image", "exists", image], QUICK_CALL_TIMEOUT, "image")
-        if found.returncode != 0:
+        if found.returncode == 1:  # not present; other codes are Podman errors
             self._checked(["pull", "--quiet", image], timeout, "podman pull")
+        elif not found.ok:
+            raise PodmanError(_describe("podman image exists", found), found)
         args = ["image", "inspect", "--format", "{{.Id}}", image]
         return self._checked(args, QUICK_CALL_TIMEOUT, "podman image inspect")
 
@@ -148,7 +150,7 @@ class Podman:
         return (result.stdout + result.stderr_tail)[-LOG_TAIL_CHARS:].strip()
 
     def remove(self, name: str) -> None:
-        args = ["rm", "--force", "--ignore", "--time=2", name]
+        args = ["rm", "--force", "--ignore", "--volumes", "--time=2", name]
         self._checked(args, QUICK_CALL_TIMEOUT, "podman rm")
 
 

@@ -13,12 +13,16 @@ import hashlib
 import http.client
 import json
 import os
-import socket
+import signal
 import sys
 import time
 
 CHUNK = 64 * 1024
 EXIT_NOT_ISOLATED = 3
+
+
+def on_alarm(_signum, _frame):
+    raise TimeoutError
 
 
 def fetch(port, url, deadline):
@@ -27,33 +31,27 @@ def fetch(port, url, deadline):
     if remaining <= 0:
         result["error"] = "timed out"
         return result
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=remaining)
+    connection = http.client.HTTPConnection("127.0.0.1", port)
     try:
+        # A socket timeout restarts with every byte; the alarm does not.
+        signal.setitimer(signal.ITIMER_REAL, remaining)
         headers = {"Accept-Encoding": "identity", "User-Agent": "recovery-app-check"}
         connection.request("GET", url, headers=headers)
-        sock = connection.sock
         response = connection.getresponse()
         result["status"] = response.status
         digest = hashlib.sha256()
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError
-            if not response.isclosed():  # closes itself after the last byte
-                sock.settimeout(remaining)
-            chunk = response.read(CHUNK)
-            if not chunk:
-                break
+        for chunk in iter(lambda: response.read(CHUNK), b""):
             digest.update(chunk)
         if response.length:  # Content-Length promised more than was sent
             result["error"] = f"response ended {response.length} bytes early"
         else:
             result["sha256"] = digest.hexdigest()
-    except (TimeoutError, socket.timeout):  # separate types before Python 3.10
+    except TimeoutError:
         result["error"] = "timed out"
     except (OSError, http.client.HTTPException) as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
     finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
         connection.close()
     return result
 
@@ -64,6 +62,7 @@ def main():
         # A host service on the same port must never answer for the app.
         print("refusing to fetch from the host network namespace", file=sys.stderr)
         return EXIT_NOT_ISOLATED
+    signal.signal(signal.SIGALRM, on_alarm)
     deadline = time.monotonic() + request["timeout"]
     results = [fetch(request["port"], url, deadline) for url in request["urls"]]
     print(json.dumps(results))

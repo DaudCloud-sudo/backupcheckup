@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import signal
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -32,7 +33,6 @@ APP_PATH = "(application)"
 
 STAGES = ("preflight", "image", "copy", "start", "fetch")
 POLL_SECONDS = 0.5
-PROBE_SECONDS = 5.0
 
 
 class AppCheckError(Exception):
@@ -100,6 +100,23 @@ def _document_result(document: Document, response: dict) -> CheckResult:
     )
 
 
+@contextlib.contextmanager
+def _defer_termination():
+    """Hold back SIGTERM and Ctrl+C until the block has finished."""
+    pending = []
+    previous = {
+        number: signal.signal(number, lambda caught, _frame: pending.append(caught))
+        for number in (signal.SIGINT, signal.SIGTERM)
+    }
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        if pending:
+            signal.raise_signal(pending[0])
+
+
 class _Run:
     def __init__(self, podman, profile, start_timeout, timeout):
         self.podman = podman
@@ -152,14 +169,16 @@ class _Run:
         """Wait for an HTTP answer. Persistent 5xx is judged by the fetch."""
         start = time.monotonic()
         first = self.profile.documents[0].url
+        remaining = self.start_timeout
         while True:
-            probe = self.fetch([first], PROBE_SECONDS, "before it answered")[0]
-            elapsed = time.monotonic() - start
+            probe = self.fetch([first], remaining, "before it answered")[0]
             status = probe["status"]
-            if status is not None and (status < 500 or elapsed >= self.start_timeout):
+            elapsed = time.monotonic() - start
+            remaining = self.start_timeout - elapsed - POLL_SECONDS
+            if status is not None and (status < 500 or remaining <= 0):
                 self.outcome.ready_seconds = round(elapsed, 3)
                 return
-            if elapsed >= self.start_timeout:
+            if remaining <= 0:
                 raise AppFailure(
                     f"no HTTP response on port {self.profile.port} within "
                     f"{self.start_timeout:.0f}s ({probe['error']})"
@@ -175,7 +194,7 @@ class _Run:
         with self.stage("start"):
             problem = self.podman.start(
                 name=self.name,
-                image=profile.image,
+                image=outcome.image_id,  # the tag may move while we copy
                 source=scratch / "data",
                 mount=profile.mount,
                 command=profile.command,
@@ -199,7 +218,6 @@ class _Run:
                     document.path,
                     CHECK_DOCUMENT,
                     NOT_RUN,
-                    expected=document.sha256,
                     detail="the app was not available",
                 )
             )
@@ -238,20 +256,22 @@ def run_app_check(
                 raise AppCheckError("run as an unprivileged user (rootless Podman)")
             outcome.podman_version = podman.version()
             scratch = Path(tempfile.mkdtemp(prefix="app-check-", dir=workdir))
-        run.execute(payload_root, scratch)
-    except AppFailure as exc:
-        run.app_failed(str(exc))
+        try:
+            run.execute(payload_root, scratch)
+        except AppFailure as exc:
+            run.app_failed(str(exc))
+        if any(result.status != PASSED for result in outcome.results):
+            outcome.log_tail = podman.logs(run.name)
     except AppCheckError as exc:
         outcome.error = str(exc)
     finally:
-        done = {stage["name"] for stage in outcome.stages}
-        for name in STAGES:
-            if name not in done:
-                outcome.stages.append(
-                    {"name": name, "status": "skipped", "duration_seconds": 0.0}
-                )
-        if scratch is not None:
-            if "start" in done and any(r.status != PASSED for r in outcome.results):
-                outcome.log_tail = podman.logs(run.name)
-            run.clean_up(scratch)
+        with _defer_termination():
+            if scratch is not None:
+                run.clean_up(scratch)
+    done = {stage["name"] for stage in outcome.stages}
+    for name in STAGES:
+        if name not in done:
+            outcome.stages.append(
+                {"name": name, "status": "skipped", "duration_seconds": 0.0}
+            )
     return outcome

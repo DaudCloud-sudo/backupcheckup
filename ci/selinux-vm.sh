@@ -44,7 +44,7 @@ cd repo
 . /etc/os-release
 echo "$PRETTY_NAME, SELinux $(getenforce), $(podman --version), $(restic version | cut -d' ' -f1-2), user $(id -un)"
 [ "$(getenforce)" = Enforcing ]
-PYTHONPATH=src python3 -m unittest tests/test_app_check.py
+PYTHONPATH=src python3 -m unittest discover -s tests -p test_app_check.py
 ./examples/demo-app.sh
 echo "== SELinux still $(getenforce)"
 [ "$(getenforce)" = Enforcing ]

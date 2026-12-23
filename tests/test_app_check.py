@@ -24,7 +24,7 @@ from rhel_recovery_verifier.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, mai
 FAKE_PODMAN = textwrap.dedent(
     """\
     #!{python}
-    import json, os, sys
+    import json, os, sys, time
 
     mode = os.environ.get("FAKE_MODE", "ok")
     state = os.environ["FAKE_STATE"]
@@ -39,6 +39,8 @@ FAKE_PODMAN = textwrap.dedent(
     if args[0] == "--version":
         print("podman version 5.7.0 fake")
     elif args[:2] == ["image", "exists"]:
+        if mode == "store_error":
+            fail(125, "Error: database is locked")
         sys.exit(1 if mode in ("pull", "pull_fail") else 0)
     elif args[0] == "pull" and mode == "pull_fail":
         fail(125, "Error: manifest unknown")
@@ -53,7 +55,7 @@ FAKE_PODMAN = textwrap.dedent(
         with open(state, "w") as handle:
             handle.write(volume[len("--volume="):].split(":")[0])
     elif args[:2] == ["container", "inspect"]:
-        dead = mode == "crash" or os.path.exists(state + ".dead")
+        dead = mode.startswith("crash") or os.path.exists(state + ".dead")
         print("false 0 1" if dead else "true 4242 0")
     elif args[0] == "unshare":
         request = json.loads(args[-1])
@@ -63,9 +65,13 @@ FAKE_PODMAN = textwrap.dedent(
             open(state + ".dead", "w").close()
         os.execv(args[3], args[3:-1] + [json.dumps(request)])
     elif args[0] == "logs":
+        if mode == "crash_slow_logs":
+            time.sleep(30)
         sys.stderr.write("Traceback\\nFileNotFoundError: data/catalog.csv\\n")
     elif args[0] == "rm" and mode == "rm_fail":
         fail(125, "Error: container is stuck")
+    elif args[0] == "rm" and mode == "crash_slow_rm":
+        time.sleep(1.5)
     """
 )
 
@@ -108,6 +114,8 @@ class AppHandler(http.server.BaseHTTPRequestHandler):
             return self.reply(503)
         if behaviour == "always_503":
             return self.reply(503)
+        if behaviour == "slow_start":
+            time.sleep(2)
         if behaviour == "redirect":
             return self.reply(302, Location="/elsewhere")
         body = (Path(server.state.read_text()) / path).read_bytes()
@@ -115,6 +123,13 @@ class AppHandler(http.server.BaseHTTPRequestHandler):
             return self.reply(404)
         if self.path == "/records" and behaviour == "wrong_bytes":
             return self.reply(200, body + b"x")
+        if self.path == "/records" and behaviour == "trickle":
+            self.reply(200, length=1000)
+            with contextlib.suppress(OSError):
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    time.sleep(0.1)
+            return None
         if self.path == "/records" and behaviour == "truncated":
             return self.reply(200, body, length=len(body) + 10)
         return self.reply(200, body)
@@ -187,6 +202,7 @@ class AppCheckHarness(TempDirTestCase):
         self.assertEqual(list(self.workdir.iterdir()), [])
         name = next(a for a in self.calls("run")[0] if a.startswith("--name="))
         self.assertEqual(self.calls("rm")[-1][-1], name[len("--name=") :])
+        self.assertIn("--volumes", self.calls("rm")[-1])
 
 
 class AppCheckTests(AppCheckHarness):
@@ -227,6 +243,8 @@ class AppCheckTests(AppCheckHarness):
         self.assertIn(str(self.workdir.resolve()), volume)
         self.assertTrue(volume.endswith(":/srv/app:rw,Z"))
         self.assertNotIn(str(self.root), volume)
+        self.assertIn("sha256:feed", run)  # the recorded image, not its tag
+        self.assertNotIn("registry.example/app:1", run)
 
     def test_wrong_missing_truncated_or_redirected_documents_fail(self):
         for behaviour, detail in (
@@ -278,6 +296,21 @@ class AppCheckTests(AppCheckHarness):
         self.assertEqual(code, EXIT_FAILED)
         self.assertIn("HTTP 503", report["checks"][1]["detail"])
 
+    def test_start_timeout_is_one_deadline(self):
+        code, report, _ = self.app_check("--start-timeout", "1", behaviour="slow_start")
+        self.assertEqual(code, EXIT_FAILED)
+        self.assertIn("within 1s (timed out)", report["checks"][0]["detail"])
+        self.app_check("--start-timeout", "9")
+        first_probe = json.loads(self.calls("unshare")[-2][-1])
+        self.assertEqual(first_probe["timeout"], 9)  # all of it, for slow apps
+
+    def test_trickling_response_cannot_outlast_the_timeout(self):
+        start = time.monotonic()
+        code, report, _ = self.app_check("--timeout", "1", behaviour="trickle")
+        self.assertLess(time.monotonic() - start, 8)
+        self.assertEqual(code, EXIT_FAILED)
+        self.assertIn("timed out", report["checks"][2]["detail"])
+
     def test_missing_image_is_pulled(self):
         code, _, _ = self.app_check(mode="pull")
         self.assertEqual(code, EXIT_PASSED)
@@ -286,6 +319,7 @@ class AppCheckTests(AppCheckHarness):
     def test_problems_with_the_check_itself_are_errors_not_failures(self):
         for mode, text in (
             ("pull_fail", "manifest unknown"),
+            ("store_error", "database is locked"),
             ("run_error", "invalid mount"),
             ("host_netns", "refusing to fetch from the host"),
         ):
@@ -330,6 +364,11 @@ class AppCheckTests(AppCheckHarness):
                 code, _, err = self.app_check(option, str(inside))
                 self.assertEqual(code, EXIT_ERROR)
                 self.assertIn(f"{option} must be outside --root", err)
+        link = self.root / "report-link"
+        link.symlink_to(self.tmp / "outside.json")
+        code, _, err = self.app_check("--report", str(link))
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertTrue(link.is_symlink())
         code, _, err = self.app_check("--workdir", str(self.root / "data"))
         self.assertEqual(code, EXIT_ERROR)
         self.assertIn("--workdir must be outside --root", err)
@@ -337,8 +376,18 @@ class AppCheckTests(AppCheckHarness):
     @unittest.skipIf(IS_ROOT, "the command refuses to run as root")
     def test_sigterm_removes_the_container_and_the_copy(self):
         self.write_profile(port=1)
+        for mode, moment in (
+            ("ok", "unshare"),  # waiting for the app
+            ("crash_slow_logs", "logs"),  # reading its log
+            ("crash_slow_rm", "rm"),  # already cleaning up
+        ):
+            with self.subTest(moment):
+                self.log.unlink(missing_ok=True)
+                self.assert_sigterm_cleans_up(mode, moment)
+
+    def assert_sigterm_cleans_up(self, mode, moment):
         src = str(Path(__file__).resolve().parent.parent / "src")
-        env = {**os.environ, **self.env, "FAKE_MODE": "ok", "PYTHONPATH": src}
+        env = {**os.environ, **self.env, "FAKE_MODE": mode, "PYTHONPATH": src}
         process = subprocess.Popen(
             [sys.executable, "-m", "rhel_recovery_verifier"]
             + self.argv("--start-timeout", "60"),
@@ -346,7 +395,7 @@ class AppCheckTests(AppCheckHarness):
             stdout=subprocess.DEVNULL,
         )
         deadline = time.monotonic() + 20
-        while not self.calls("unshare") and time.monotonic() < deadline:
+        while not self.calls(moment) and time.monotonic() < deadline:
             time.sleep(0.05)
         process.send_signal(signal.SIGTERM)
         self.assertEqual(process.wait(timeout=20), EXIT_ERROR)

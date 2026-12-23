@@ -55,11 +55,11 @@ def _now() -> str:
 
 
 def _is_within(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-    except ValueError:
-        return False
-    return True
+    locations = [path.resolve()]
+    if path.is_symlink():  # replacing or trusting the link itself counts too
+        locations.append(path.parent.resolve() / path.name)
+    base = root.resolve()
+    return any(base == place or base in place.parents for place in locations)
 
 
 def _require_directory(path: Path, label: str) -> None:
