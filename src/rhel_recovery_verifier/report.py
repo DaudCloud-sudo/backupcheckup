@@ -33,6 +33,15 @@ NOT_COVERED = {
     "application_recovery": NOT_RUN,
 }
 
+# The application profile proves the listed documents, not the whole restore.
+APP_NOT_COVERED = {
+    "file_recovery": NOT_RUN,
+    "unlisted_documents": NOT_RUN,
+    "external_dependencies": NOT_RUN,
+    "owner_group": NOT_RUN,
+    "selinux_label": NOT_RUN,
+}
+
 
 def overall(results: Iterable[CheckResult]) -> tuple[str, int]:
     """Return (status, exit code): 0 passed, 1 failed, 2 error.
@@ -65,6 +74,7 @@ def build_report(
     duration_seconds: float,
     error: str | None = None,
     drill: dict | None = None,
+    application: dict | None = None,
 ) -> dict:
     """Assemble the report. ``error`` marks an execution failure (exit 2)."""
     if error is not None:
@@ -78,7 +88,7 @@ def build_report(
     report = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "tool": {"name": "rhel-recovery-verifier", "version": __version__},
-        "scope": "file_recovery",
+        "scope": "file_recovery" if application is None else "application_recovery",
         "status": status,
         "exit_code": exit_code,
         "run": {
@@ -102,10 +112,12 @@ def build_report(
         "checks": [result.to_dict() for result in results],
         "extra_files": extra_files,
         "warnings": warnings,
-        "not_covered": dict(NOT_COVERED),
+        "not_covered": dict(NOT_COVERED if application is None else APP_NOT_COVERED),
     }
     if drill is not None:
         report["drill"] = drill
+    if application is not None:
+        report["application"] = application
     return report
 
 
@@ -136,21 +148,30 @@ def render_summary(report: dict) -> str:
     """Human-readable summary that agrees with the JSON report."""
     lines = []
     drill = report.get("drill")
+    application = report.get("application")
     stage_error_shown = False
-    if drill:
-        snap = drill.get("snapshot") or {}
-        stages = drill["stages"]
+    if drill or application:
+        stages = (drill or application)["stages"]
         if all(stage["status"] == "passed" for stage in stages):
             total = sum(stage["duration_seconds"] for stage in stages)
-            lines.append(f"Drill: all {len(stages)} stages passed in {total:.1f}s")
+            label = "Drill" if drill else "App check"
+            lines.append(f"{label}: all {len(stages)} stages passed in {total:.1f}s")
         for stage in stages:
             if stage["status"] == "passed":
                 continue
             line = f"{stage['status'].upper():8} stage {stage['name']}"
-            if stage.get("detail"):
+            # A failed stage is explained by its check below.
+            if stage.get("detail") and stage["status"] == STATUS_ERROR:
                 line += f": {stage['detail']}"
                 stage_error_shown = True
             lines.append(line)
+    if application and application["ready_seconds"] is not None:
+        lines.append(
+            f"App {application['image']} answered after "
+            f"{application['ready_seconds']:.1f}s, without network access"
+        )
+    if drill:
+        snap = drill.get("snapshot") or {}
         if snap:
             line = (
                 f"Snapshot {snap['short_id']} ({snap['hostname'] or '?'}, "
@@ -179,7 +200,10 @@ def render_summary(report: dict) -> str:
         f"Checks: {counts[PASSED]} passed, {counts[FAILED]} failed, "
         f"{counts[ERROR]} error, {counts[NOT_RUN]} not run"
     )
-    lines.append("Not covered by the file profile: " + ", ".join(report["not_covered"]))
+    profile = "application" if application else "file"
+    lines.append(
+        f"Not covered by the {profile} profile: " + ", ".join(report["not_covered"])
+    )
     result = f"RESULT: {report['status'].upper()} (exit {report['exit_code']})"
     if report["manifest"]["fixture_version"]:
         result += f" fixture={report['manifest']['fixture_version']}"
