@@ -15,7 +15,6 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
-import signal
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -25,7 +24,7 @@ from backupcheckup.app_profile import AppProfile, Document
 from backupcheckup.checks import FAILED, NOT_RUN, PASSED, CheckResult
 from backupcheckup.drill import remove_tree
 from backupcheckup.podman import Podman, PodmanError
-from backupcheckup.process import last_line, run_command
+from backupcheckup.process import defer_termination, last_line, run_command
 
 CHECK_APP = "app_running"
 CHECK_DOCUMENT = "served_sha256"
@@ -101,23 +100,6 @@ def _document_result(document: Document, response: dict) -> CheckResult:
         actual=actual if status == 200 else None,
         detail=detail,
     )
-
-
-@contextlib.contextmanager
-def _defer_termination():
-    """Hold back SIGTERM and Ctrl+C until the block has finished."""
-    pending = []
-    previous = {
-        number: signal.signal(number, lambda caught, _frame: pending.append(caught))
-        for number in (signal.SIGINT, signal.SIGTERM)
-    }
-    try:
-        yield
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
-        if pending:
-            signal.raise_signal(pending[0])
 
 
 class _Run:
@@ -276,7 +258,7 @@ def run_app_check(
     except AppCheckError as exc:
         outcome.error = str(exc)
     finally:
-        with _defer_termination():
+        with defer_termination():
             if scratch is not None:
                 run.clean_up(scratch)
     done = {stage["name"] for stage in outcome.stages}

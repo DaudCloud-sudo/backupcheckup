@@ -8,6 +8,7 @@ and restic is called read-only (--no-lock).
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import shutil
@@ -18,12 +19,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backupcheckup.checks import (
+    CHECK_PRESENCE,
+    FAILED,
     NOT_RUN,
     list_extra_files,
     validate_contract_path,
     verify_entry,
 )
 from backupcheckup.manifest import Manifest
+from backupcheckup.process import defer_termination
 from backupcheckup.restic import Restic, ResticError, redact_repository
 
 STAGE_PASSED = "passed"
@@ -50,6 +54,13 @@ class DrillOutcome:
     stages: list = field(default_factory=list)
     error: str | None = None
     cleanup: str = NOT_RUN
+    lock: int | None = None
+
+    def release(self) -> None:
+        """Let other drills' retention remove this run again."""
+        if self.lock is not None:
+            os.close(self.lock)
+            self.lock = None
 
     def drill_section(self, restic: Restic, requested: str) -> dict:
         return {
@@ -85,9 +96,13 @@ def locate_payload(
 ) -> Path:
     """Find the restored copy of the backed-up directory.
 
-    restic recreates either the full original path or only its last
-    component, depending on how the backup was taken. Ambiguity is an error.
+    restic recreates as much of the original path as it was given: all of it
+    (restic backup /srv/app), its end (restic backup app) or none, so that the
+    restore directly holds the contents (cd /srv/app && restic backup .).
+    Ambiguity is an error.
     """
+    if payload_subdir == ".":
+        return restore_target
     if payload_subdir is not None:
         validate_contract_path(payload_subdir)
         found = _real_subdir(restore_target, payload_subdir)
@@ -101,18 +116,26 @@ def locate_payload(
             f"snapshot has {len(snapshot_paths)} backup paths {snapshot_paths}; "
             "choose one with --payload-subdir"
         )
-    original = snapshot_paths[0].strip("/")
-    candidates = []
-    for rel in dict.fromkeys([original, original.rsplit("/", 1)[-1]]):
-        if rel and _real_subdir(restore_target, rel) is not None:
-            candidates.append(rel)
-    if len(candidates) != 1:
-        problem = "not found" if not candidates else f"ambiguous: {candidates}"
-        raise DrillError(
-            f"restored copy of {snapshot_paths[0]} {problem} under {restore_target}; "
-            "use --payload-subdir"
-        )
-    return restore_target / candidates[0]
+    names = os.listdir(restore_target)
+    parts = [part for part in snapshot_paths[0].split("/") if part]
+    endings = ["/".join(parts[start:]) for start in range(len(parts))]
+    found = [rel for rel in endings if os.path.lexists(restore_target / rel)]
+    if names and not found:
+        return restore_target
+    # The backed-up path is the only thing in the restore. Anything next to it
+    # means the contents were backed up and merely include the same name.
+    if len(found) == 1 and names == [found[0].split("/")[0]]:
+        payload = _real_subdir(restore_target, found[0])
+        if payload is not None:
+            return payload
+        problem = "is not a directory"
+    else:
+        problem = f"is ambiguous: {found}" if found else "not found"
+    raise DrillError(
+        f"restored copy of {snapshot_paths[0]} {problem} under {restore_target}; "
+        "choose it with --payload-subdir ('.' if the backup was made from inside "
+        "the directory)"
+    )
 
 
 def remove_tree(path: Path) -> None:
@@ -130,12 +153,41 @@ def remove_tree(path: Path) -> None:
 RUN_DIR_RE = re.compile(r"^drill-\d{8}T\d{6}-[a-z0-9_]{8}$")
 
 
+def _lock_run(run_dir: Path) -> int | None:
+    """Mark a run as in use. None if the file system does not support it."""
+    fd = os.open(run_dir, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _in_use(run_dir: Path) -> bool:
+    """Whether another drill, for example one started in parallel, is using it."""
+    try:
+        fd = os.open(run_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
 def prune_runs(workdir: Path, keep: int, current: Path | None) -> list[str]:
     """Delete all but the newest ``keep`` run directories in ``workdir``.
 
     Only direct children that are real directories named like the ones this
     tool creates are considered; anything else is never touched. The current
-    run is always kept. Returns warnings for runs that could not be removed.
+    run and runs still in progress are always kept. Returns warnings for runs
+    that could not be removed.
     """
     runs = []
     for child in workdir.iterdir():
@@ -148,7 +200,7 @@ def prune_runs(workdir: Path, keep: int, current: Path | None) -> list[str]:
         keep_set.add(current.name)
     warnings = []
     for run in runs:
-        if run.name in keep_set:
+        if run.name in keep_set or _in_use(run):
             continue
         try:
             remove_tree(run)
@@ -179,6 +231,8 @@ def run_drill(
     payload_subdir: str | None = None,
     cleanup: bool = False,
     keep: int | None = None,
+    host: str | None = None,
+    path: str | None = None,
 ) -> DrillOutcome:
     outcome = DrillOutcome()
     pending = list(STAGES)
@@ -207,9 +261,12 @@ def run_drill(
         outcome.restic_version = restic.version(min(timeout, QUICK_CALL_TIMEOUT))
         stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())  # UTC: sorts reliably
         outcome.run_dir = Path(tempfile.mkdtemp(prefix=f"drill-{stamp}-", dir=workdir))
+        outcome.lock = _lock_run(outcome.run_dir)
 
     def resolve():
-        snap, _ = restic.snapshot(snapshot_ref, min(timeout, QUICK_CALL_TIMEOUT))
+        snap, _ = restic.snapshot(
+            snapshot_ref, min(timeout, QUICK_CALL_TIMEOUT), host, path
+        )
         outcome.snapshot = snap.to_dict()
         return snap
 
@@ -227,6 +284,13 @@ def run_drill(
                 outcome.results.extend(verify_entry(outcome.payload_root, entry))
             extras, warnings = list_extra_files(outcome.payload_root, manifest.paths)
             outcome.extra_files, outcome.warnings = extras, warnings
+            presence = [r for r in outcome.results if r.check == CHECK_PRESENCE]
+            if all(r.status == FAILED and r.detail == "missing" for r in presence):
+                outcome.warnings.append(
+                    f"none of the listed files is in this backup of {snap.paths} from "
+                    f"host {snap.hostname or '?'}. Is it the right one? In a shared "
+                    "repository, choose it with --host and --path"
+                )
 
         stage("verify", verify)
     except DrillError as exc:
@@ -238,7 +302,8 @@ def run_drill(
             )
         # Also after an unexpected failure: restored data must not stay behind.
         if cleanup and outcome.run_dir is not None:
-            _remove_restore(outcome)
+            with defer_termination():
+                _remove_restore(outcome)
 
     if keep is not None and workdir.is_dir():
         try:

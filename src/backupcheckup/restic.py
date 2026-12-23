@@ -143,9 +143,15 @@ class Restic:
             raise ResticError(f"restic version: {describe(result)}", result)
         return result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
 
-    def snapshot(self, ref: str, timeout: float) -> tuple[Snapshot, CommandResult]:
+    def snapshot(
+        self, ref: str, timeout: float, host: str | None = None, path: str | None = None
+    ) -> tuple[Snapshot, CommandResult]:
         """Resolve a snapshot ID, prefix or 'latest' to exactly one snapshot."""
-        result = self.run(["snapshots", "--json", ref], timeout, capture_stdout=True)
+        filters = [f"--host={host}"] if host is not None else []
+        filters += [f"--path={path}"] if path is not None else []
+        result = self.run(
+            ["snapshots", "--json", *filters, ref], timeout, capture_stdout=True
+        )
         if not result.ok:
             raise ResticError(f"snapshot lookup: {describe(result)}", result)
         try:
@@ -156,8 +162,9 @@ class Restic:
             ) from None
         if not isinstance(data, list) or len(data) != 1:
             count = len(data) if isinstance(data, list) else "unexpected"
+            wanted = " ".join([repr(ref), *filters])
             raise ResticError(
-                f"snapshot lookup: expected exactly one snapshot for {ref!r}, "
+                f"snapshot lookup: expected exactly one snapshot for {wanted}, "
                 f"got {count}",
                 result,
             )

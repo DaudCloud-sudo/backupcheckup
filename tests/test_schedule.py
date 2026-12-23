@@ -163,7 +163,8 @@ class SystemdUnitTests(unittest.TestCase):
         values = {"%i": "app", "%S": "/var/lib", "${MANIFEST}": "/m.json"}
         values.update({"${SNAPSHOT}": "latest", "${TIMEOUT}": "60", "${KEEP}": "3"})
         args = []
-        for arg in argv[1:]:
+        self.assertEqual(argv.pop(), "$DRILL_OPTIONS")  # systemd splits it into words
+        for arg in [*argv[1:], "--host", "web01", "--path", "/srv/app"]:
             for key, value in values.items():
                 arg = arg.replace(key, value)
             args.append(arg)
@@ -171,6 +172,7 @@ class SystemdUnitTests(unittest.TestCase):
         self.assertTrue(parsed.cleanup)
         self.assertEqual(parsed.keep, 3)
         self.assertEqual(parsed.name, "app")
+        self.assertEqual((parsed.host, parsed.path), ("web01", "/srv/app"))
 
     def test_unit_is_unprivileged_and_sandboxed(self):
         text = SERVICE.read_text()

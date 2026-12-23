@@ -144,6 +144,14 @@ def write_json_atomic(path: Path, data: dict) -> None:
     write_text_atomic(path, json.dumps(data, indent=2) + "\n")
 
 
+def printable(text: object) -> str:
+    """Escape control characters: a file name must not forge or hide output."""
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in str(text)
+    )
+
+
 def render_summary(report: dict) -> str:
     """Human-readable summary that agrees with the JSON report."""
     lines = []
@@ -212,4 +220,4 @@ def render_summary(report: dict) -> str:
         short = ((drill or {}).get("snapshot") or {}).get("short_id")
         result += f" snapshot={short or report['snapshot_id']}"
     lines.append(result)
-    return "\n".join(lines)
+    return "\n".join(printable(line) for line in lines)

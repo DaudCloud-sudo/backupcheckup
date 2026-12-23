@@ -12,7 +12,7 @@ User=backupcheckup
 Group=backupcheckup
 
 # Defaults; the per-drill file overrides them.
-Environment=SNAPSHOT=latest TIMEOUT=3600 KEEP=14
+Environment=SNAPSHOT=latest TIMEOUT=3600 KEEP=14 DRILL_OPTIONS=
 EnvironmentFile=/etc/backupcheckup/%i.env
 Environment=RESTIC_CACHE_DIR=%C/backupcheckup/%i
 
@@ -21,7 +21,7 @@ CacheDirectory=backupcheckup/%i
 ExecStart=/opt/backupcheckup/bin/backupcheckup drill \
     --name %i --manifest ${MANIFEST} --snapshot ${SNAPSHOT} \
     --workdir %S/backupcheckup/%i --timeout ${TIMEOUT} --keep ${KEEP} --cleanup \
-    --metrics-file %S/backupcheckup/%i/backupcheckup.prom
+    --metrics-file %S/backupcheckup/%i/backupcheckup.prom $DRILL_OPTIONS
 
 # Backstop above the drill's own --timeout.
 TimeoutStartSec=6h

@@ -8,10 +8,12 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import math
+import os
 import re
-import signal
 import sys
 import time
 from collections.abc import Sequence
@@ -34,12 +36,14 @@ from backupcheckup.manifest import (
 )
 from backupcheckup.metrics import write_error_metrics, write_metrics
 from backupcheckup.podman import Podman
+from backupcheckup.process import stop_signals_unwind
 from backupcheckup.report import (
     EXIT_ERROR,
     EXIT_FAILED,
     EXIT_PASSED,
     STATUS_ERROR,
     build_report,
+    printable,
     render_summary,
     write_json_atomic,
 )
@@ -105,7 +109,7 @@ def _cmd_create_manifest(args: argparse.Namespace) -> int:
         raise UsageError(f"{output} exists; use --force to replace it")
     data = create_manifest(source, list(args.paths), args.fixture_version)
     write_json_atomic(output, data)
-    print(f"Wrote manifest for {len(data['files'])} file(s) to {output}")
+    _say(f"Wrote manifest for {len(data['files'])} file(s) to {printable(output)}")
     return EXIT_PASSED
 
 
@@ -175,11 +179,19 @@ def _emit(report: dict, report_path: Path | None, fmt: str) -> int:
     return _print(report, fmt)
 
 
+def _say(text: str) -> None:
+    """Print now, so that lost output is an error and not a silent success."""
+    try:
+        print(text, flush=True)
+    except OSError as exc:
+        with contextlib.suppress(OSError, ValueError):
+            # Python flushes again at exit; that must not change the exit code.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        raise OSError(f"could not print the result: {exc.strerror}") from None
+
+
 def _print(report: dict, fmt: str) -> int:
-    if fmt == "json":
-        print(json.dumps(report, indent=2))
-    else:
-        print(render_summary(report))
+    _say(json.dumps(report, indent=2) if fmt == "json" else render_summary(report))
     return report["exit_code"]
 
 
@@ -187,12 +199,15 @@ def _check_drill_outputs(
     report_path: Path | None,
     metrics_path: Path | None,
     manifest_path: Path,
+    workdir: Path,
     restic: Restic,
 ) -> None:
-    """Refuse destinations that would destroy an input, or each other."""
+    """Refuse destinations that would damage an input, or each other."""
     if metrics_path is not None and not metrics_path.parent.is_dir():
         raise UsageError(f"--metrics-file directory does not exist: {metrics_path}")
     repository = restic.local_repository()
+    if repository and _is_within(workdir, repository):
+        raise UsageError("--workdir must be outside the restic repository")
     for output, label in ((report_path, "--report"), (metrics_path, "--metrics-file")):
         _refuse_overwriting(output, label, [manifest_path, *restic.secret_files()])
         if output and repository and _is_within(output, repository):
@@ -211,11 +226,13 @@ def _cmd_drill(args: argparse.Namespace) -> int:
         Path(args.report) if args.report else None,
         metrics_path,
         Path(args.manifest),
+        Path(args.workdir),
         restic,
     )
     try:
-        return _drill(args, restic, metrics_path)
-    except Exception:
+        with stop_signals_unwind():
+            return _drill(args, restic, metrics_path)
+    except BaseException:  # including Ctrl+C and SIGTERM
         # Monitoring must not keep showing the result of an earlier drill.
         if metrics_path is not None:
             elapsed = time.monotonic() - start
@@ -238,7 +255,9 @@ def _drill(args: argparse.Namespace, restic: Restic, metrics_path: Path | None) 
     _require_seconds(args.timeout, "--timeout")
     if args.keep is not None and args.keep < 1:
         raise UsageError("--keep must be at least 1")
-    if args.payload_subdir is not None:
+    if args.snapshot != "latest" and (args.host or args.path):
+        raise UsageError("--host and --path only apply to --snapshot latest")
+    if args.payload_subdir not in (None, "."):
         try:
             validate_contract_path(args.payload_subdir)
         except ValueError:
@@ -257,6 +276,8 @@ def _drill(args: argparse.Namespace, restic: Restic, metrics_path: Path | None) 
         payload_subdir=args.payload_subdir,
         cleanup=args.cleanup,
         keep=args.keep,
+        host=args.host,
+        path=args.path,
     )
     report = build_report(
         manifest_path=manifest_path,
@@ -274,12 +295,23 @@ def _drill(args: argparse.Namespace, restic: Restic, metrics_path: Path | None) 
         drill=outcome.drill_section(restic, args.snapshot),
     )
     report["drill"]["name"] = args.name
+    try:
+        _save_drill(args, report, outcome.run_dir, metrics_path)
+    finally:
+        outcome.release()
+    return _print(report, args.format)
+
+
+def _save_drill(
+    args: argparse.Namespace,
+    report: dict,
+    run_dir: Path | None,
+    metrics_path: Path | None,
+) -> None:
     if args.report:
         report_path = Path(args.report)
-    elif outcome.run_dir is not None:
-        report_path = outcome.run_dir / "report.json"
     else:
-        report_path = None
+        report_path = None if run_dir is None else run_dir / "report.json"
     _write_report(report, report_path)
     if metrics_path is not None:
         try:
@@ -287,11 +319,6 @@ def _drill(args: argparse.Namespace, restic: Restic, metrics_path: Path | None) 
         except OSError as exc:
             _fail_output(report, f"could not write metrics {metrics_path}: {exc}")
             _write_report(report, report_path)  # keep report and result in step
-    return _print(report, args.format)
-
-
-def _exit_on_sigterm(_signum, _frame):
-    sys.exit(EXIT_ERROR)  # unwinds, so the container and the copy are removed
 
 
 def _cmd_app_check(args: argparse.Namespace) -> int:
@@ -322,8 +349,7 @@ def _cmd_app_check(args: argparse.Namespace) -> int:
     _refuse_overwriting(report_path, "--report", [manifest_path, profile_path])
 
     podman = Podman(args.podman)
-    previous = signal.signal(signal.SIGTERM, _exit_on_sigterm)
-    try:
+    with stop_signals_unwind():
         outcome = run_app_check(
             podman=podman,
             profile=profile,
@@ -332,8 +358,6 @@ def _cmd_app_check(args: argparse.Namespace) -> int:
             start_timeout=args.start_timeout,
             timeout=args.timeout,
         )
-    finally:
-        signal.signal(signal.SIGTERM, previous)
     report = build_report(
         manifest_path=manifest_path,
         manifest_sha256=manifest_sha256,
@@ -421,6 +445,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--snapshot", required=True, help="snapshot ID, ID prefix or 'latest'"
     )
     drill.add_argument(
+        "--host", help="with --snapshot latest: only backups made on this host"
+    )
+    drill.add_argument(
+        "--path", help="with --snapshot latest: only backups of this absolute path"
+    )
+    drill.add_argument(
         "--workdir",
         required=True,
         help="existing directory; each run gets a new subdirectory in it",
@@ -429,8 +459,8 @@ def build_parser() -> argparse.ArgumentParser:
     drill.add_argument("--password-file", help="restic password file")
     drill.add_argument(
         "--payload-subdir",
-        help="restored directory to verify, relative to the restore target "
-        "(default: detected from the snapshot path)",
+        help="restored directory to verify, relative to the restore target; "
+        "'.' is the target itself (default: detected from the snapshot path)",
     )
     drill.add_argument(
         "--timeout",
@@ -512,6 +542,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        # A file name the terminal cannot show must not stop the result.
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
@@ -526,6 +559,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_ERROR
     except OSError as exc:
         print(f"{parser.prog}: error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except KeyboardInterrupt:  # Ctrl+C, or a stop signal during a run
+        print(f"{parser.prog}: error: stopped before it finished", file=sys.stderr)
         return EXIT_ERROR
     except Exception as exc:  # never let an unexpected failure look like a pass
         print(
