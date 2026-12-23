@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from rhel_recovery_verifier.process import CommandResult, last_line, run_command
+from backupcheckup.process import CommandResult, last_line, run_command
 
 # restic's documented exit codes (restic >= 0.17, "Scripting" docs).
 EXIT_MEANINGS = {

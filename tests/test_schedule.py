@@ -9,12 +9,12 @@ from pathlib import Path
 from support import TempDirTestCase
 from test_drill import DrillHarness
 
-from rhel_recovery_verifier.cli import build_parser
-from rhel_recovery_verifier.drill import prune_runs
-from rhel_recovery_verifier.report import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED
+from backupcheckup.cli import build_parser
+from backupcheckup.drill import prune_runs
+from backupcheckup.report import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED
 
 REPO = Path(__file__).resolve().parent.parent
-SERVICE = REPO / "systemd" / "recovery-drill@.service"
+SERVICE = REPO / "systemd" / "backupcheckup@.service"
 
 
 def make_run(workdir: Path, stamp: str) -> Path:
@@ -83,12 +83,12 @@ class ScheduledDrillTests(DrillHarness):
         self.assertEqual(code, EXIT_PASSED)
         text, ok = self.prom()
         label = '{drill="app"}'
-        success = ok[f"recovery_drill_last_success_timestamp_seconds{label}"]
+        success = ok[f"backupcheckup_last_success_timestamp_seconds{label}"]
         self.assertEqual(
-            success, ok[f"recovery_drill_last_run_timestamp_seconds{label}"]
+            success, ok[f"backupcheckup_last_run_timestamp_seconds{label}"]
         )
-        self.assertEqual(ok[f"recovery_drill_exit_code{label}"], 0)
-        self.assertEqual(text.count("# TYPE recovery_drill_checks gauge"), 1)
+        self.assertEqual(ok[f"backupcheckup_exit_code{label}"], 0)
+        self.assertEqual(text.count("# TYPE backupcheckup_checks gauge"), 1)
         mode = stat.S_IMODE((self.tmp / "drill.prom").stat().st_mode)
         self.assertEqual(mode, 0o644)
 
@@ -97,17 +97,28 @@ class ScheduledDrillTests(DrillHarness):
         )
         self.assertEqual(code, EXIT_FAILED)
         _, failed = self.prom()
-        self.assertEqual(failed[f"recovery_drill_exit_code{label}"], 1)
+        self.assertEqual(failed[f"backupcheckup_exit_code{label}"], 1)
         self.assertEqual(
-            failed[f"recovery_drill_last_success_timestamp_seconds{label}"], success
+            failed[f"backupcheckup_last_success_timestamp_seconds{label}"], success
         )
         self.assertGreater(
-            failed[f"recovery_drill_last_run_timestamp_seconds{label}"], success
+            failed[f"backupcheckup_last_run_timestamp_seconds{label}"], success
         )
-        self.assertEqual(
-            failed['recovery_drill_checks{drill="app",status="failed"}'], 1
-        )
+        self.assertEqual(failed['backupcheckup_checks{drill="app",status="failed"}'], 1)
         self.assertEqual([p.name for p in self.tmp.glob(".drill.prom.*")], [])
+
+    def test_last_success_survives_the_rename_from_recovery_drill(self):
+        metrics = self.tmp / "drill.prom"
+        old = 'recovery_drill_last_success_timestamp_seconds{drill="app"}'
+        metrics.write_text(f"{old} 1700000000.000\n")
+        code, _, _ = self.drill(
+            "--name", "app", "--metrics-file", str(metrics), mode="missing_file"
+        )
+        self.assertEqual(code, EXIT_FAILED)
+        text, values = self.prom()
+        name = 'backupcheckup_last_success_timestamp_seconds{drill="app"}'
+        self.assertEqual(values[name], 1700000000)
+        self.assertNotIn("recovery_drill", text)
 
     def test_no_success_metric_before_first_pass(self):
         metrics = str(self.tmp / "drill.prom")
@@ -115,7 +126,7 @@ class ScheduledDrillTests(DrillHarness):
         self.assertEqual(code, EXIT_ERROR)
         text, values = self.prom()
         self.assertNotIn("last_success", text)
-        self.assertEqual(values['recovery_drill_exit_code{drill="default"}'], 2)
+        self.assertEqual(values['backupcheckup_exit_code{drill="default"}'], 2)
 
     def test_metrics_write_failure_is_an_error_everywhere(self):
         target = self.tmp / "drill.prom"
@@ -148,7 +159,7 @@ class SystemdUnitTests(unittest.TestCase):
 
     def test_unit_flags_are_accepted_by_the_cli(self):
         argv = self.exec_start()
-        self.assertTrue(argv[0].endswith("/rhel-recovery-verifier"))
+        self.assertTrue(argv[0].endswith("/backupcheckup"))
         values = {"%i": "app", "%S": "/var/lib", "${MANIFEST}": "/m.json"}
         values.update({"${SNAPSHOT}": "latest", "${TIMEOUT}": "60", "${KEEP}": "3"})
         args = []
@@ -164,7 +175,7 @@ class SystemdUnitTests(unittest.TestCase):
     def test_unit_is_unprivileged_and_sandboxed(self):
         text = SERVICE.read_text()
         for line in (
-            "User=recovery-drill",
+            "User=backupcheckup",
             "ProtectSystem=strict",
             "NoNewPrivileges=yes",
             "CapabilityBoundingSet=",

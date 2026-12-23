@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1117"/><stop offset="1" stop-color="#14233b"/></linearGradient></defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <g font-family="Inter, 'DejaVu Sans', sans-serif" text-anchor="middle">
+    <path d="M592 168 L624 200 L688 134" fill="none" stroke="#3ddc84" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="640" y="330" fill="#ffffff" font-size="58" font-weight="700">BackupCheckup</text>
+    <text x="640" y="410" fill="#c9d4e5" font-size="40">A regular check-up for your backups.</text>
+    <text x="640" y="540" fill="#58a6ff" font-size="28" font-weight="600">github.com/DaudCloud-sudo/backupcheckup</text>
+    <text x="640" y="586" fill="#8b949e" font-size="22">Free and open source · for restic on Linux</text>
+  </g>
+</svg>

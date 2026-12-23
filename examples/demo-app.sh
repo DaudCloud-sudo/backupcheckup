@@ -12,10 +12,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 for tool in restic podman; do
   command -v "$tool" >/dev/null || { echo "demo: $tool not found" >&2; exit 2; }
 done
-if command -v rhel-recovery-verifier >/dev/null; then
-  rrv() { rhel-recovery-verifier "$@"; }
+if command -v backupcheckup >/dev/null; then
+  tool() { backupcheckup "$@"; }
 else
-  rrv() { PYTHONPATH="$here/../src" python3 -m rhel_recovery_verifier "$@"; }
+  tool() { PYTHONPATH="$here/../src" python3 -m backupcheckup "$@"; }
 fi
 
 lab=$(mktemp -d)
@@ -27,20 +27,20 @@ mkdir "$lab/drills" "$lab/scratch"
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 run() { set +e; "$@"; code=$?; set -e; }
 drill() {
-  run rrv drill --manifest "$lab/manifest.json" --snapshot latest \
+  run tool drill --manifest "$lab/manifest.json" --snapshot latest \
     --workdir "$lab/drills" --report "$lab/drill.json"
   restored=$(python3 -c 'import json, sys
 print(json.load(open(sys.argv[1]))["payload_root"])' "$lab/drill.json")
 }
 app_check() {
-  run rrv app-check --manifest "$lab/manifest.json" --root "$restored" \
+  run tool app-check --manifest "$lab/manifest.json" --root "$restored" \
     --app "${1:-$here/documents-app.profile.json}" --workdir "$lab/scratch"
 }
 
 step "Prepare the app and record expectations BEFORE any backup"
 cp -R "$here/documents-app" "$lab/source"
 echo "(data/catalog.csv is not listed: an easy thing to forget)"
-rrv create-manifest --source "$lab/source" --fixture-version documents-v1 \
+tool create-manifest --source "$lab/source" --fixture-version documents-v1 \
   -o "$lab/manifest.json" \
   app/server.py config/app.conf uploads/invoice.txt uploads/contract.txt
 head -c 32 /dev/urandom | base64 > "$lab/password"

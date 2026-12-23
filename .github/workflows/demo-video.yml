@@ -1,0 +1,35 @@
+name: Demo video
+
+# Records the demo video with real restic and rootless Podman. Runs when the
+# demo changes, or by hand. Download the result from the run's artifacts.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["demo/**", ".github/workflows/demo-video.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VHS: vhs_2.0.1_amd64.deb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - run: sudo apt-get update && sudo apt-get install -y restic ffmpeg librsvg2-bin fonts-jetbrains-mono fonts-inter
+      - name: install vhs
+        run: |
+          base=https://github.com/charmbracelet/vhs/releases/download/v2.0.1
+          curl -fsSLO "$base/$VHS" && curl -fsSL "$base/checksums.txt" | grep " $VHS\$" | sha256sum -c -
+          sudo dpkg -i "$VHS"
+      - run: ./demo/make-video.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-video
+          path: demo/out

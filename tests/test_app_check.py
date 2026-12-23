@@ -17,9 +17,9 @@ from unittest import mock
 
 from support import IS_ROOT, TempDirTestCase, manifest_dict, write_tree
 
-from rhel_recovery_verifier import fetch_helper
-from rhel_recovery_verifier.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
-from rhel_recovery_verifier.report import render_summary
+from backupcheckup import fetch_helper
+from backupcheckup.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
+from backupcheckup.report import render_summary
 
 # A stand-in for podman. FAKE_MODE selects the behaviour, FAKE_LOG records
 # every call. "run" stores the mounted directory; the test's HTTP server then
@@ -357,7 +357,7 @@ class AppCheckTests(AppCheckHarness):
     def test_failed_cleanup_is_reported_next_to_an_earlier_error(self):
         code, report, _ = self.app_check(mode="run_error_rm_fail")
         self.assertEqual(code, EXIT_ERROR)
-        for text in ("invalid mount", "container is stuck", "rrv-app-check-"):
+        for text in ("invalid mount", "container is stuck", "backupcheckup-app-"):
             self.assertIn(text, report["error"])
         self.assertIn(report["error"], render_summary(report))
 
@@ -423,7 +423,7 @@ class AppCheckTests(AppCheckHarness):
         src = str(Path(__file__).resolve().parent.parent / "src")
         env = {**os.environ, **self.env, "FAKE_MODE": mode, "PYTHONPATH": src}
         process = subprocess.Popen(
-            [sys.executable, "-m", "rhel_recovery_verifier"]
+            [sys.executable, "-m", "backupcheckup"]
             + self.argv("--start-timeout", "60"),
             env=env,
             stdout=subprocess.DEVNULL,
@@ -475,7 +475,7 @@ class RealPodmanTests(AppCheckHarness):
         self.assertFalse((self.root / "uploads/written-by-the-app").exists())
         self.assertEqual(list(self.workdir.iterdir()), [])
         left = subprocess.run(
-            ["podman", "ps", "-aq", "--filter", "label=rhel-recovery-verifier"],
+            ["podman", "ps", "-aq", "--filter", "label=backupcheckup"],
             capture_output=True,
             text=True,
         )
@@ -483,15 +483,15 @@ class RealPodmanTests(AppCheckHarness):
 
     def test_volume_declared_by_the_image_cannot_hide_restored_files(self):
         base = "registry.access.redhat.com/ubi9/python-312-minimal:latest"
-        image = f"localhost/rrv-test-{os.getpid()}"
+        image = f"localhost/backupcheckup-test-{os.getpid()}"
 
         def podman(*args):
             subprocess.run(["podman", *args], check=True, capture_output=True)
 
-        podman("create", f"--name=rrv-test-{os.getpid()}", base)
-        self.addCleanup(podman, "rm", f"rrv-test-{os.getpid()}")
+        podman("create", f"--name=backupcheckup-test-{os.getpid()}", base)
+        self.addCleanup(podman, "rm", f"backupcheckup-test-{os.getpid()}")
         change = "--change=VOLUME /srv/app/uploads"
-        podman("commit", change, f"rrv-test-{os.getpid()}", image)
+        podman("commit", change, f"backupcheckup-test-{os.getpid()}", image)
         self.addCleanup(podman, "rmi", image)
         self.fake = "podman"
         self.write_profile(

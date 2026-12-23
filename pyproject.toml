@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rhel-recovery-verifier"
+name = "backupcheckup"
 dynamic = ["version"]
 description = "Test-restore restic snapshots and check files and app against a manifest recorded before the backup."
 readme = "README.md"
@@ -22,14 +22,14 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/DaudCloud-sudo/rhel-recovery-verifier"
-Issues = "https://github.com/DaudCloud-sudo/rhel-recovery-verifier/issues"
+Homepage = "https://github.com/DaudCloud-sudo/backupcheckup"
+Issues = "https://github.com/DaudCloud-sudo/backupcheckup/issues"
 
 [project.scripts]
-rhel-recovery-verifier = "rhel_recovery_verifier.cli:main"
+backupcheckup = "backupcheckup.cli:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "rhel_recovery_verifier.__version__" }
+version = { attr = "backupcheckup.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

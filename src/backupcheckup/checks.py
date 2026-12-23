@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from rhel_recovery_verifier.manifest import ManifestEntry
+    from backupcheckup.manifest import ManifestEntry
 
 PASSED = "passed"
 FAILED = "failed"

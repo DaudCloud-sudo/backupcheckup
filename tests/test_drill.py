@@ -13,9 +13,9 @@ from pathlib import Path
 
 from support import TempDirTestCase, manifest_dict, write_tree
 
-from rhel_recovery_verifier.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
-from rhel_recovery_verifier.drill import DrillError, locate_payload, remove_tree
-from rhel_recovery_verifier.restic import redact_repository
+from backupcheckup.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
+from backupcheckup.drill import DrillError, locate_payload, remove_tree
+from backupcheckup.restic import redact_repository
 
 # A stand-in for restic. FAKE_MODE selects the behaviour; every call's argv is
 # appended to FAKE_LOG so tests can assert how restic was invoked.
@@ -251,7 +251,7 @@ class InterruptTests(TempDirTestCase):
     def test_interrupt_stops_restic_instead_of_orphaning_it(self):
         from unittest import mock
 
-        from rhel_recovery_verifier.restic import Restic
+        from backupcheckup.restic import Restic
 
         pid_file = self.tmp / "pid"
         script = self.tmp / "slow-restic"
@@ -380,7 +380,7 @@ class RealResticTests(TempDirTestCase):
             [
                 sys.executable,
                 "-m",
-                "rhel_recovery_verifier",
+                "backupcheckup",
                 "drill",
                 "--manifest",
                 str(self.manifest),

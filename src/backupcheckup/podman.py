@@ -14,10 +14,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from rhel_recovery_verifier.process import CommandResult, last_line, run_command
+from backupcheckup.process import CommandResult, last_line, run_command
 
 QUICK_CALL_TIMEOUT = 60.0
-LABEL = "rhel-recovery-verifier=app-check"
+LABEL = "backupcheckup=app-check"
 LOG_TAIL_CHARS = 4 * 1024
 
 # podman run: the runtime could not invoke the command / did not find it.

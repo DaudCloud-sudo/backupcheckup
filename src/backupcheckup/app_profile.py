@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from rhel_recovery_verifier.manifest import (
+from backupcheckup.manifest import (
     Manifest,
     ManifestError,
     check_keys,

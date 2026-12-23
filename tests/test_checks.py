@@ -3,7 +3,7 @@ import unittest
 
 from support import FIXTURE, IS_ROOT, TempDirTestCase, digest, write_tree
 
-from rhel_recovery_verifier.checks import (
+from backupcheckup.checks import (
     CHECK_CONTENT,
     CHECK_MODE,
     CHECK_PRESENCE,
@@ -17,7 +17,7 @@ from rhel_recovery_verifier.checks import (
     validate_contract_path,
     verify_entry,
 )
-from rhel_recovery_verifier.manifest import ManifestEntry
+from backupcheckup.manifest import ManifestEntry
 
 
 class RequiredFileTests(TempDirTestCase):

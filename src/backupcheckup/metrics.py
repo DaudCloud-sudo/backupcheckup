@@ -10,9 +10,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from rhel_recovery_verifier.report import write_text_atomic
+from backupcheckup.report import write_text_atomic
 
-PREFIX = "recovery_drill"
+PREFIX = "backupcheckup"
+# Written until v0.4. Still read, so an upgrade keeps the last success time.
+LEGACY_PREFIX = "recovery_drill"
 _HELP = {
     "last_run_timestamp_seconds": "Unix time the last drill finished.",
     "last_success_timestamp_seconds": "Unix time of the last drill that passed.",
@@ -24,7 +26,8 @@ _HELP = {
 
 def _previous_success(path: Path, name: str) -> float | None:
     pattern = re.compile(
-        rf'^{PREFIX}_last_success_timestamp_seconds\{{drill="{re.escape(name)}"\}} '
+        rf"^(?:{PREFIX}|{LEGACY_PREFIX})_last_success_timestamp_seconds"
+        rf'\{{drill="{re.escape(name)}"\}} '
         r"([0-9.eE+-]+)$"
     )
     try:

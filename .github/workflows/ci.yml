@@ -20,18 +20,18 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - name: shellcheck scripts
-        run: shellcheck examples/*.sh systemd/install.sh ci/*.sh
+        run: shellcheck examples/*.sh systemd/install.sh ci/*.sh demo/*.sh
       - name: systemd-analyze verify units
         # The unit points at the installed path; verify a copy pointing at a stub.
         run: |
           d=$(mktemp -d)
-          printf '#!/bin/sh\n' > "$d/rhel-recovery-verifier" && chmod +x "$d/rhel-recovery-verifier"
-          sed "s#/opt/rhel-recovery-verifier/bin/#$d/#" systemd/recovery-drill@.service > "$d/recovery-drill@ci.service"
-          cp systemd/recovery-drill@.timer "$d/recovery-drill@ci.timer"
-          out=$(systemd-analyze verify --man=no "$d/recovery-drill@ci.service" "$d/recovery-drill@ci.timer" 2>&1) || true
+          printf '#!/bin/sh\n' > "$d/backupcheckup" && chmod +x "$d/backupcheckup"
+          sed "s#/opt/backupcheckup/bin/#$d/#" systemd/backupcheckup@.service > "$d/backupcheckup@ci.service"
+          cp systemd/backupcheckup@.timer "$d/backupcheckup@ci.timer"
+          out=$(systemd-analyze verify --man=no "$d/backupcheckup@ci.service" "$d/backupcheckup@ci.timer" 2>&1) || true
           echo "$out"
           # Fail only on messages about our units; the runner's own units may warn.
-          ! echo "$out" | grep -F "recovery-drill@ci."
+          ! echo "$out" | grep -F "backupcheckup@ci."
 
   test:
     runs-on: ubuntu-latest
@@ -46,7 +46,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
-      - run: rhel-recovery-verifier --version
+      - run: backupcheckup --version
 
   test-rhel:
     # Red Hat Universal Base Images give the real RHEL userland:
@@ -64,7 +64,7 @@ jobs:
       - run: python3 --version && python3 -m pip --version
       - run: python3 -m pip install .
       - run: python3 -m unittest discover -s tests -v
-      - run: rhel-recovery-verifier --version
+      - run: backupcheckup --version
 
   build:
     runs-on: ubuntu-latest
