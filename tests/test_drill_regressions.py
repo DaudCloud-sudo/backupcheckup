@@ -1,7 +1,12 @@
-"""Regressions found by QA on v0.5.0. Only synthetic files and a fake restic."""
+"""Regressions found by QA on v0.5.0 and v0.5.1. Synthetic files, fake restic."""
 
+import fcntl
 import json
 import os
+import signal
+import subprocess
+import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,7 +14,8 @@ from unittest import mock
 from test_cli import run
 from test_drill import DrillHarness
 
-from backupcheckup.cli import EXIT_ERROR, EXIT_PASSED
+import backupcheckup
+from backupcheckup.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED
 
 
 class DrillRegressionTests(DrillHarness):
@@ -153,3 +159,93 @@ class DrillRegressionTests(DrillHarness):
         self.assertIn("internal error", err)
         (run_dir,) = self.workdir.iterdir()
         self.assertEqual(list(run_dir.iterdir()), [])
+
+    def test_workdir_inside_a_local_repository_is_refused(self):
+        repository = self.tmp / "repo"
+        (repository / "data").mkdir(parents=True)
+        self.workdir = repository / "data"
+        code, _, err = self.drill("--repo", str(repository))
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn("--workdir must be outside", err)
+        self.assertEqual(list(self.workdir.iterdir()), [])
+
+    def test_retention_keeps_a_run_that_is_still_in_progress(self):
+        names = ("drill-20200101T000000-aaaaaaaa", "drill-20200102T000000-bbbbbbbb")
+        running, finished = (self.workdir / name for name in names)
+        running.mkdir()
+        finished.mkdir()
+        handle = os.open(running, os.O_RDONLY)
+        self.addCleanup(os.close, handle)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        self.assertEqual(self.drill("--keep", "1")[0], EXIT_PASSED)
+        self.assertTrue(running.exists())
+        self.assertFalse(finished.exists())
+
+    def test_host_and_path_select_the_snapshot(self):
+        code, _, _ = self.drill("--host", "web01", "--path", "/srv/app")
+        self.assertEqual(code, EXIT_PASSED)
+        lookup = next(call for call in self.calls() if "snapshots" in call)
+        self.assertEqual(lookup[-3:], ["--host=web01", "--path=/srv/app", "latest"])
+        code, _, err = self.drill("--snapshot", "a" * 64, "--host", "web01")
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn("only apply to --snapshot latest", err)
+
+    def test_backup_of_another_system_is_pointed_out(self):
+        manifest = json.loads(self.manifest.read_text())
+        for entry in manifest["files"]:
+            entry["path"] = "elsewhere/" + entry["path"]
+        self.manifest.write_text(json.dumps(manifest))
+        code, report, _ = self.drill()
+        self.assertEqual(code, EXIT_FAILED)
+        self.assertIn("host web01", report["warnings"][0])
+        self.assertIn("--host", report["warnings"][0])
+
+    def test_stop_signals_stop_restic_clean_up_and_update_metrics(self):
+        script = self.tmp / "slow-restic"
+        script.write_text(
+            f"""#!/bin/sh
+case "$*" in *restore*)
+  for target; do :; done
+  mkdir -p "$target/srv/app" && echo private > "$target/srv/app/data"
+  echo $$ > {self.tmp}/pid.tmp && mv {self.tmp}/pid.tmp {self.tmp}/pid
+  exec sleep 60;;
+esac
+exec {self.fake} "$@"
+"""
+        )
+        script.chmod(0o755)
+        src = str(Path(backupcheckup.__file__).resolve().parents[1])
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(signal=number):
+                pid_file, metrics = self.tmp / "pid", self.tmp / "daily.prom"
+                pid_file.unlink(missing_ok=True)
+                metrics.unlink(missing_ok=True)
+                process = subprocess.Popen(
+                    # A shell's background job starts with Ctrl+C ignored.
+                    preexec_fn=lambda number=number: signal.signal(
+                        number, signal.SIG_DFL
+                    ),
+                    args=[sys.executable, "-m", "backupcheckup", "drill", "--cleanup"]
+                    + ["--manifest", str(self.manifest), "--snapshot", "latest"]
+                    + ["--workdir", str(self.workdir), "--restic", str(script)]
+                    + ["--metrics-file", str(metrics)],
+                    env={**os.environ, **self.env, "PYTHONPATH": src},
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                deadline = time.monotonic() + 20
+                while not pid_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                process.send_signal(number)
+                try:
+                    _, err = process.communicate(timeout=20)
+                finally:
+                    process.kill()
+                self.assertEqual(process.returncode, EXIT_ERROR)
+                self.assertIn("stopped before it finished", err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(list(self.workdir.glob("*/restore")), [])
+                self.assertIn('exit_code{drill="default"} 2', metrics.read_text())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid_file.read_text()), 0)

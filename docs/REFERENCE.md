@@ -21,13 +21,19 @@ backupcheckup app-check --manifest FILE --root DIR --app FILE --workdir DIR [--s
   | `preflight` | Checks `--workdir`, runs `restic version`, creates a fresh `drill-<time>-<random>/` run directory | restic missing or failing, workdir missing |
   | `resolve_snapshot` | `restic snapshots --json <ref>` → exactly one snapshot; its full ID is recorded and used from here on | wrong password, no or several matches, invalid output |
   | `restore` | `restic restore <id> --target <run>/restore` | non-zero exit, or `--timeout` exceeded (process group killed) |
-  | `locate_payload` | Finds the restored copy of the backed-up path (full path or last component) | not found, ambiguous, symlink, or several backup paths without `--payload-subdir` |
+  | `locate_payload` | Finds the restored copy of the backed-up directory. Works for `restic backup /srv/app`, `restic backup app` and `cd /srv/app && restic backup .` | not found, ambiguous, not a directory, or several backup paths without `--payload-subdir` |
   | `verify` | Same checks as `verify` | — (problems found are exit 1) |
 
-  Every restic call uses `--no-lock`, has no terminal (it never prompts) and keeps the last 8 KiB of stderr. Repository and password come from `--repo`/`--password-file` or restic's own environment variables. User:password in repository URLs is redacted in reports. Exit codes 10, 11, 12 and 130 are labelled using restic's documentation. `--cleanup` removes the restored files after verification, also when the drill stops early, and keeps the report; a failed cleanup is exit 2. `--report` and `--metrics-file` are refused if they would replace the manifest, the restic password or repository file, or each other, or if they lie inside a local repository.
+  Every restic call uses `--no-lock`, has no terminal (it never prompts) and keeps the last 8 KiB of stderr. Repository and password come from `--repo`/`--password-file` or restic's own environment variables. User:password in repository URLs is redacted in reports. Exit codes 10, 11, 12 and 130 are labelled using restic's documentation. `--cleanup` removes the restored files after verification, also when the drill stops early, and keeps the report; a failed cleanup is exit 2. `--report` and `--metrics-file` are refused if they would replace the manifest, the restic password or repository file, or each other, or if they lie inside a local repository. `--workdir` must be outside it too.
+
+  Choosing the backup:
+  - `--host NAME` and `--path /absolute/path` narrow down `--snapshot latest`. Use them when several servers share one repository: without them, `latest` is the newest backup of *any* server. If none of the listed files is in the chosen backup, the report warns that it may be the wrong one.
+  - `--payload-subdir DIR` picks the folder to verify inside the restore; `.` is the restore itself. You need it for backups with several paths, or when the result says the restored copy is ambiguous.
+
+  Stopping a drill: Ctrl+C, `SIGTERM` and `SIGHUP` stop restic, apply `--cleanup`, set the exit code metric to 2 and exit with 2.
 
   Scheduling options:
-  - `--keep N` keeps only the newest N run directories in `--workdir`; the current run is always kept. Only real directories named like `drill-YYYYMMDDTHHMMSS-xxxxxxxx` (UTC, so ordering survives daylight-saving changes) are removed. Anything else in the work directory, including symlinks, is never touched. A run that cannot be removed is a warning, not an error.
+  - `--keep N` keeps only the newest N run directories in `--workdir`; the current run and runs still in progress are always kept. Only real directories named like `drill-YYYYMMDDTHHMMSS-xxxxxxxx` (UTC, so ordering survives daylight-saving changes) are removed. Anything else in the work directory, including symlinks, is never touched. A run that cannot be removed is a warning, not an error.
   - `--name` (default `default`; letters, digits, `.`, `_`, `-`) labels the metrics and is recorded as `drill.name`.
   - `--metrics-file` writes the metrics below, atomically, mode 0644. Its directory must exist. A failed write is exit 2, and the saved report says so. A drill that stops before it can produce a report, for example because the manifest is unreadable, still sets the exit code metric to 2.
 
@@ -161,7 +167,7 @@ Point the node_exporter textfile collector at `/var/lib/backupcheckup/<name>/`, 
 | `systemd/install.sh` | | creates user `backupcheckup`, venv `/opt/backupcheckup`, config dir `/etc/backupcheckup` (0750 root:backupcheckup), installs the units; safe to re-run to upgrade |
 | `backupcheckup@.service` | `/etc/systemd/system/` | one drill: `--snapshot ${SNAPSHOT} --keep ${KEEP} --cleanup --metrics-file`, work dir `/var/lib/backupcheckup/<name>` |
 | `backupcheckup@.timer` | `/etc/systemd/system/` | `OnCalendar=daily`, `RandomizedDelaySec=1h`, `Persistent=true` |
-| `example.env` | `/etc/backupcheckup/` | template for `<name>.env`: `MANIFEST`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, optional `SNAPSHOT`, `TIMEOUT`, `KEEP` |
+| `example.env` | `/etc/backupcheckup/` | template for `<name>.env`: `MANIFEST`, `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE`, optional `SNAPSHOT`, `TIMEOUT`, `KEEP`, `DRILL_OPTIONS` (more `drill` options, such as `--host web01`) |
 
 - **Access the drill user needs:** read access to the manifest, the env file and the restic password file (group `backupcheckup`, mode 0640). For a local repository it also needs read access to the repository and search (`x`) access to every parent directory. `restic init` creates a missing parent as 0700. Remote repositories need only the credentials. It never needs write access to the repository.
 - **Sandbox:** `ProtectSystem=strict` (everything read-only except `/var/lib/backupcheckup/<name>` and `/var/cache/backupcheckup/<name>`), `ProtectHome=read-only`, `PrivateTmp`, `NoNewPrivileges`, an empty capability set, kernel and namespace protections, and `UMask=0077`. `systemd-analyze security` rates it 3.7 OK.

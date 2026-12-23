@@ -6,6 +6,7 @@ so a timeout or an interrupt stops everything they started.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -15,6 +16,42 @@ from dataclasses import dataclass
 
 OUTPUT_TAIL_BYTES = 8 * 1024
 KILL_GRACE_SECONDS = 5
+
+
+@contextlib.contextmanager
+def stop_signals_unwind():
+    """Treat SIGTERM and SIGHUP like Ctrl+C, so that clean-up code runs.
+
+    An ignored signal stays ignored (nohup).
+    """
+    previous = {}
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            previous[number] = signal.signal(number, signal.default_int_handler)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+@contextlib.contextmanager
+def defer_termination():
+    """Hold back stop signals and Ctrl+C until the block has finished."""
+    pending = []
+    previous = {}
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            previous[number] = signal.signal(
+                number, lambda caught, _frame: pending.append(caught)
+            )
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        if pending:
+            signal.raise_signal(pending[0])
 
 
 @dataclass

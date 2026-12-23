@@ -297,6 +297,28 @@ class LocatePayloadTests(TempDirTestCase):
         (self.tmp / "app").mkdir()
         self.assertEqual(locate_payload(self.tmp, ["/srv/app"], None), self.tmp / "app")
 
+    def test_partial_path_layout(self):  # cd /srv && restic backup www/app
+        (self.tmp / "www/app").mkdir(parents=True)
+        self.assertEqual(
+            locate_payload(self.tmp, ["/srv/www/app"], None), self.tmp / "www/app"
+        )
+
+    def test_contents_layout(self):  # cd /srv/app && restic backup .
+        write_tree(self.tmp)
+        self.assertEqual(locate_payload(self.tmp, ["/srv/app"], None), self.tmp)
+
+    def test_contents_with_a_folder_named_like_the_app_are_ambiguous(self):
+        write_tree(self.tmp)
+        (self.tmp / "app").mkdir()
+        with self.assertRaisesRegex(DrillError, "ambiguous.*--payload-subdir"):
+            locate_payload(self.tmp, ["/srv/app"], None)
+        self.assertEqual(locate_payload(self.tmp, ["/srv/app"], "."), self.tmp)
+
+    def test_backup_of_a_single_file_is_an_error(self):
+        (self.tmp / "app").write_text("a file")
+        with self.assertRaisesRegex(DrillError, "not a directory"):
+            locate_payload(self.tmp, ["/srv/app"], None)
+
     def test_ambiguous_or_missing_is_an_error(self):
         with self.assertRaises(DrillError):
             locate_payload(self.tmp, ["/srv/app"], None)

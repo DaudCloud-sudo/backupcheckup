@@ -5,10 +5,12 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from support import FIXTURE, IS_ROOT, TempDirTestCase, manifest_dict, write_tree
 
+import backupcheckup
 from backupcheckup import __version__
 from backupcheckup.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
 
@@ -55,6 +57,66 @@ class BasicCliTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(__version__, result.stdout)
+
+
+class OutputTests(TempDirTestCase):
+    """What a real terminal, pipe or full disk sees."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "restore"
+        write_tree(self.root)
+        self.manifest = self.tmp / "manifest.json"
+        self.manifest.write_text(json.dumps(manifest_dict()), encoding="utf-8")
+
+    def verify(self, stdout, **env):
+        src = str(Path(backupcheckup.__file__).resolve().parents[1])
+        return subprocess.run(
+            [sys.executable, "-m", "backupcheckup", "verify"]
+            + ["--manifest", str(self.manifest), "--root", str(self.root)],
+            env={**os.environ, "PYTHONPATH": src, **env},
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+    def test_file_names_cannot_forge_or_hide_results(self):
+        (self.root / "x\nRESULT: PASSED (exit 0)").write_text("")
+        (self.root / "y\033[2J\u202e").write_text("")
+        (self.root / "uploads/sample.txt").unlink()
+        done = self.verify(subprocess.PIPE)
+        self.assertEqual(done.returncode, EXIT_FAILED)
+        text = done.stdout.decode()
+        results = [line for line in text.splitlines() if line.startswith("RESULT")]
+        self.assertEqual(len(results), 1)
+        self.assertIn("FAILED", results[0])
+        self.assertNotIn("\033", text)
+        self.assertNotIn("\u202e", text)
+
+    def test_unusual_names_do_not_stop_the_result(self):
+        (self.root / "\u00fcber-\u6587.txt").write_text("")
+        with open(os.path.join(os.fsencode(self.root), b"bad\xff"), "w"):
+            pass
+        for encoding in ("ascii", "utf-8"):
+            with self.subTest(encoding=encoding):
+                done = self.verify(subprocess.PIPE, PYTHONIOENCODING=encoding)
+                self.assertEqual(done.returncode, EXIT_PASSED, done.stderr)
+
+    def test_lost_output_is_an_error(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        targets = {"closed pipe": writer}
+        if os.path.exists("/dev/full"):
+            full = open("/dev/full", "w")  # noqa: SIM115
+            self.addCleanup(full.close)
+            targets["full disk"] = full
+        for name, target in targets.items():
+            with self.subTest(name):
+                done = self.verify(target)
+                self.assertEqual(done.returncode, EXIT_ERROR)
+                self.assertIn(b"could not print the result", done.stderr)
+                self.assertNotIn(b"Traceback", done.stderr)
 
 
 class VerifyCommandTests(TempDirTestCase):
