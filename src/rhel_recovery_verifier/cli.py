@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import signal
 import sys
 import time
 from collections.abc import Sequence
@@ -17,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from rhel_recovery_verifier import __version__
+from rhel_recovery_verifier.app_check import run_app_check
+from rhel_recovery_verifier.app_profile import load_app_profile
 from rhel_recovery_verifier.checks import list_extra_files, verify_entry
 from rhel_recovery_verifier.drill import run_drill
 from rhel_recovery_verifier.manifest import (
@@ -25,6 +28,7 @@ from rhel_recovery_verifier.manifest import (
     load_manifest,
 )
 from rhel_recovery_verifier.metrics import write_metrics
+from rhel_recovery_verifier.podman import Podman
 from rhel_recovery_verifier.report import (
     EXIT_ERROR,
     EXIT_FAILED,
@@ -51,11 +55,19 @@ def _now() -> str:
 
 
 def _is_within(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-    except ValueError:
-        return False
-    return True
+    locations = [path.resolve()]
+    if path.is_symlink():  # replacing or trusting the link itself counts too
+        locations.append(path.parent.resolve() / path.name)
+    base = root.resolve()
+    return any(base == place or base in place.parents for place in locations)
+
+
+def _refuse_overwriting(output: Path | None, label: str, inputs: list[Path]) -> None:
+    """Outputs replace their target: never the manifest or another input."""
+    if output is not None and output.exists():
+        for path in inputs:
+            if output.samefile(path):
+                raise UsageError(f"{label} would overwrite the input file {path}")
 
 
 def _require_directory(path: Path, label: str) -> None:
@@ -96,6 +108,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         raise UsageError("--snapshot-id contains unsupported characters")
 
     manifest, manifest_sha256 = load_manifest(manifest_path)
+    _refuse_overwriting(report_path, "--report", [manifest_path])
 
     results = []
     for entry in manifest.entries:
@@ -166,6 +179,11 @@ def _cmd_drill(args: argparse.Namespace) -> int:
         raise UsageError(f"--metrics-file directory does not exist: {metrics_path}")
     manifest_path = Path(args.manifest)
     manifest, manifest_sha256 = load_manifest(manifest_path)
+    for output, label in (
+        (Path(args.report) if args.report else None, "--report"),
+        (metrics_path, "--metrics-file"),
+    ):
+        _refuse_overwriting(output, label, [manifest_path])
 
     restic = Restic(args.restic, args.repo, args.password_file)
     outcome = run_drill(
@@ -208,6 +226,68 @@ def _cmd_drill(args: argparse.Namespace) -> int:
             _fail_output(report, f"could not write metrics {metrics_path}: {exc}")
             _write_report(report, report_path)  # keep report and result in step
     return _print(report, args.format)
+
+
+def _exit_on_sigterm(_signum, _frame):
+    sys.exit(EXIT_ERROR)  # unwinds, so the container and the copy are removed
+
+
+def _cmd_app_check(args: argparse.Namespace) -> int:
+    started_at = _now()
+    start = time.monotonic()
+    root, workdir = Path(args.root), Path(args.workdir)
+    manifest_path, profile_path = Path(args.manifest), Path(args.app)
+    report_path = Path(args.report) if args.report else None
+
+    _require_directory(root, "--root")
+    _require_directory(workdir, "--workdir")
+    for label, path in (
+        ("--manifest", manifest_path),
+        ("--app", profile_path),
+        ("--workdir", workdir),
+        ("--report", report_path),
+    ):
+        if path is not None and _is_within(path, root):
+            raise UsageError(f"{label} must be outside --root")
+    if ":" in str(workdir.resolve()):
+        raise UsageError("--workdir must not contain ':' (Podman volume syntax)")
+    if args.start_timeout <= 0 or args.timeout <= 0:
+        raise UsageError("--start-timeout and --timeout must be greater than 0")
+    if args.snapshot_id is not None and not _SNAPSHOT_RE.match(args.snapshot_id):
+        raise UsageError("--snapshot-id contains unsupported characters")
+    manifest, manifest_sha256 = load_manifest(manifest_path)
+    profile, profile_sha256 = load_app_profile(profile_path, manifest)
+    _refuse_overwriting(report_path, "--report", [manifest_path, profile_path])
+
+    podman = Podman(args.podman)
+    previous = signal.signal(signal.SIGTERM, _exit_on_sigterm)
+    try:
+        outcome = run_app_check(
+            podman=podman,
+            profile=profile,
+            payload_root=root,
+            workdir=workdir.resolve(),
+            start_timeout=args.start_timeout,
+            timeout=args.timeout,
+        )
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    report = build_report(
+        manifest_path=manifest_path,
+        manifest_sha256=manifest_sha256,
+        fixture_version=manifest.fixture_version,
+        payload_root=root,
+        snapshot_id=args.snapshot_id,
+        results=outcome.results,
+        extra_files=[],
+        warnings=[],
+        started_at=started_at,
+        finished_at=_now(),
+        duration_seconds=time.monotonic() - start,
+        error=outcome.error,
+        application=outcome.section(podman, profile, profile_sha256),
+    )
+    return _emit(report, report_path, args.format)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -324,6 +404,48 @@ def build_parser() -> argparse.ArgumentParser:
         help="stdout format (default: text)",
     )
     drill.set_defaults(func=_cmd_drill)
+
+    app = sub.add_parser(
+        "app-check",
+        help="start the restored app in Podman and check the documents it serves",
+        description=(
+            "Start the restored application in a rootless Podman container "
+            "without network access, on a private copy of the restored tree, "
+            "then fetch documents over HTTP and compare them with the manifest."
+        ),
+    )
+    app.add_argument("--manifest", required=True, help="manifest JSON file")
+    app.add_argument(
+        "--root", required=True, help="restored payload root (never written to)"
+    )
+    app.add_argument("--app", required=True, help="application profile JSON file")
+    app.add_argument(
+        "--workdir",
+        required=True,
+        help="existing directory for the temporary copy of the restored tree",
+    )
+    app.add_argument(
+        "--start-timeout",
+        type=float,
+        default=60.0,
+        help="seconds to wait for the first HTTP response (default: 60)",
+    )
+    app.add_argument(
+        "--timeout",
+        type=float,
+        default=600.0,
+        help="limit in seconds for each of: image pull, copy, fetch (default: 600)",
+    )
+    app.add_argument("--podman", default="podman", help="podman binary")
+    app.add_argument("--report", help="also write the JSON report to this file")
+    app.add_argument("--snapshot-id", help="backup snapshot ID to record in the report")
+    app.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="stdout format (default: text)",
+    )
+    app.set_defaults(func=_cmd_app_check)
     return parser
 
 

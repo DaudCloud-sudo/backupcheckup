@@ -30,7 +30,7 @@
       <rect x="532" y="200" width="200" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
       <text x="632" y="226" fill="#e6edf7" text-anchor="middle">Exact permissions</text>
       <rect x="746" y="200" width="214" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
-      <text x="853" y="226" fill="#e6edf7" text-anchor="middle">Never a false pass</text>
+      <text x="853" y="226" fill="#e6edf7" text-anchor="middle">Fails closed</text>
       <rect x="974" y="200" width="150" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
       <text x="1049" y="226" fill="#e6edf7" text-anchor="middle">Zero deps</text>
     </g>

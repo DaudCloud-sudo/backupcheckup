@@ -163,6 +163,22 @@ class VerifyCommandTests(TempDirTestCase):
         self.assertEqual(code, EXIT_ERROR)
         self.assertEqual(sorted(p.name for p in self.root.rglob("*")), before)
 
+    def test_report_never_overwrites_the_manifest(self):
+        before = self.manifest.read_bytes()
+        self.report = self.manifest
+        code, _, err = self.verify()
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn("would overwrite the input file", err)
+        self.assertEqual(self.manifest.read_bytes(), before)
+
+    def test_report_symlink_inside_root_is_refused_and_kept(self):
+        self.report = self.root / "link.json"
+        self.report.symlink_to(self.tmp / "outside.json")
+        code, _, err = self.verify()
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn("--report must be outside --root", err)
+        self.assertTrue(self.report.is_symlink())
+
     def test_bad_snapshot_id_exits_2(self):
         code, _, _ = self.verify("--snapshot-id", "bad id;rm")
         self.assertEqual(code, EXIT_ERROR)

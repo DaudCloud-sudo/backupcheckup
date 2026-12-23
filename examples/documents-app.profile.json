@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "image": "registry.access.redhat.com/ubi9/python-312-minimal:latest",
+  "mount": "/srv/documents",
+  "command": ["python3", "app/server.py"],
+  "port": 8080,
+  "documents": [
+    {"url": "/documents/1", "path": "uploads/invoice.txt"},
+    {"url": "/documents/2", "path": "uploads/contract.txt"}
+  ]
+}

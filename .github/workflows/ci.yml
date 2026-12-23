@@ -20,7 +20,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - name: shellcheck scripts
-        run: shellcheck examples/demo.sh systemd/install.sh
+        run: shellcheck examples/*.sh systemd/install.sh ci/*.sh
       - name: systemd-analyze verify units
         # The unit points at the installed path; verify a copy pointing at a stub.
         run: |
@@ -89,3 +89,17 @@ jobs:
       - run: restic version
       - run: python -m unittest discover -s tests -v   # includes real-restic tests
       - run: ./examples/demo.sh
+      - run: podman --version
+      - run: ./examples/demo-app.sh   # real rootless Podman: pass / fail / error
+
+  selinux:
+    # The app check on a RHEL-compatible VM with SELinux enforcing. Containers
+    # cannot show this: they share the runner's kernel, which has no SELinux.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: allow KVM
+        run: sudo chmod 0666 /dev/kvm
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+      - run: ./ci/selinux-vm.sh
