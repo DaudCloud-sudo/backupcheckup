@@ -17,7 +17,9 @@
 - **For engineers:** one command restores a restic snapshot into a fresh folder, verifies it and exits `0` `1` `2` with a JSON report. Needs Python 3.9+ and restic; no Python packages.
 - **For the record:** with the daily timer enabled, each run leaves a dated JSON report (the newest 14 are kept by default). Metrics are written for Prometheus; you add the alert rule.
 
-<p align="center"><img src="docs/assets/terminal.svg" alt="A good backup passes, a backup missing a folder fails, a wrong password is reported as an error" width="92%"></p>
+<p align="center"><a href="https://github.com/DaudCloud-sudo/backupcheckup/releases/download/v0.5.0/backupcheckup-demo.mp4"><img src="docs/assets/demo.gif" alt="Demo video: the backup reports success and every listed file matches, but the restored app does not start. After fixing the backup, both checks pass." width="92%"></a></p>
+
+<p align="center"><sub>A real run with restic and rootless Podman, 75 seconds. <a href="https://github.com/DaudCloud-sudo/backupcheckup/releases/download/v0.5.0/backupcheckup-demo.mp4">Download the video (MP4)</a></sub></p>
 
 ## What it adds to a backup exit code
 
@@ -52,6 +54,8 @@ Needs `python3` and `restic` (RHEL: `sudo dnf install restic`, from EPEL).
 git clone https://github.com/DaudCloud-sudo/backupcheckup.git && cd backupcheckup
 ./examples/demo.sh
 ```
+
+<p align="center"><img src="docs/assets/terminal.svg" alt="A good backup passes, a backup missing a folder fails, a wrong password is reported as an error" width="92%"></p>
 
 In a throwaway folder, the demo backs up sample data and runs three drills. A good backup **passes** (exit 0). A backup that silently left out a folder **fails** (exit 1). A wrong password is reported as an **error** (exit 2). It ends with `OK: good backup passed (0), bad backup caught (1), broken access reported (2).`
 
@@ -129,7 +133,7 @@ sudo systemctl enable --now backupcheckup@app.timer     # then daily
 Alpha software with no known production users. RHEL 9 is covered by a UBI 9 container in CI, not by a RHEL 9 host.
 
 - **RHEL 10.3** VMware guest, SELinux **enforcing**, restic 0.20.0: a good backup passed; restores with a missing, changed, wrong-mode or symlinked file were each caught, as was a backup that excluded a folder; a wrong password returned exit 2. The repository was left byte-for-byte unchanged.
-- **systemd on RHEL 10 (UBI init container):** `install.sh`, then scheduled drills as `backupcheckup` with the full sandbox. A good backup passed. A backup missing a folder failed the unit (exit 1). Metrics kept the last success time. The repository was byte-identical afterwards.
+- **systemd on RHEL 10 (UBI init container):** `install.sh`, then scheduled drills as the service user (then called `recovery-drill`) with the full sandbox. A good backup passed. A backup missing a folder failed the unit (exit 1). Metrics kept the last success time. The repository was byte-identical afterwards.
 - **CI on every change:** Red Hat UBI 9 (Python 3.9) and UBI 10 (Python 3.12), Ubuntu (Python 3.12, 3.13), lint, package build, real-restic integration tests and both demos, the second with real rootless Podman.
 - **`app-check` with SELinux enforcing:** CI boots an AlmaLinux 10 VM (RHEL-compatible) and runs the tests and `demo-app.sh` there as an ordinary user. It has not been run on a RHEL host yet.
 
@@ -146,7 +150,7 @@ Alpha software with no known production users. RHEL 9 is covered by a UBI 9 cont
 
 - **Idea, design and architecture decisions:** [Daud](https://github.com/DaudCloud-sudo), the owner of this project.
 - **Code:** written with AI coding agents. Since v0.4, a second AI (OpenAI Codex) reviews the changes.
-- **Trust the tests, not the author:** every change must pass the checks listed under [Tested on](#tested-on), and you can run both demos yourself.
+- **Trust the tests, not the author:** CI tests every change (see [Tested on](#tested-on)), and you can run both demos yourself.
 
 Until v0.4 this project was called `rhel-recovery-verifier`. Coming from there? See [Upgrading](docs/REFERENCE.md#upgrading-from-rhel-recovery-verifier).
 

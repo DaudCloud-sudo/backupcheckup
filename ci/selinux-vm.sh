@@ -57,7 +57,9 @@ sudo /opt/backupcheckup/bin/backupcheckup create-manifest --source /srv/app \
 echo test-only | sudo tee $conf/password >/dev/null
 printf '%s\n' "MANIFEST=$conf/app.manifest.json" RESTIC_REPOSITORY=/srv/backup \
   "RESTIC_PASSWORD_FILE=$conf/password" | sudo tee $conf/app.env >/dev/null
-sudo chgrp backupcheckup $conf/* && sudo chmod 0640 $conf/*
+# No wildcard here: this user may not list $conf (0750, root:backupcheckup).
+sudo chgrp -R backupcheckup $conf
+sudo chmod 0640 $conf/{app.manifest.json,password,app.env}
 repo() {
   sudo restic --quiet --repo /srv/backup --password-file $conf/password "$@"
   sudo chgrp -R backupcheckup /srv/backup && sudo chmod -R g+rX /srv/backup
