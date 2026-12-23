@@ -28,3 +28,4 @@ secrets/
 # Editor state
 .vscode/
 .idea/
+/demo/out/
