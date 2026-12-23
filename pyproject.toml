@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rhel-recovery-verifier"
 dynamic = ["version"]
-description = "Verify that a restored backup meets a declared recovery contract."
+description = "Test-restore restic snapshots and check files and app against a manifest recorded before the backup."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

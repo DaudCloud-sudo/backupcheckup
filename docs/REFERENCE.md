@@ -8,6 +8,8 @@ rhel-recovery-verifier verify --manifest FILE --root DIR [--report FILE] [--snap
 rhel-recovery-verifier drill  --manifest FILE --snapshot ID|latest --workdir DIR [--repo REPO] [--password-file F]
                               [--payload-subdir REL] [--timeout SEC] [--restic BIN] [--report FILE] [--cleanup] [--format text|json]
                               [--keep N] [--name NAME] [--metrics-file FILE]
+rhel-recovery-verifier app-check --manifest FILE --root DIR --app FILE --workdir DIR [--start-timeout SEC] [--timeout SEC]
+                              [--podman BIN] [--report FILE] [--snapshot-id ID] [--format text|json]
 ```
 
 - `create-manifest` reads the **source** tree. Run it before the backup, never on restored files. It refuses to overwrite an existing file without `--force` and refuses an output path inside the source.
@@ -49,6 +51,61 @@ rhel-recovery-verifier drill  --manifest FILE --snapshot ID|latest --workdir DIR
 
 Unknown keys, duplicate keys, duplicate paths and files over 10 MiB are rejected (exit 2). See [`examples/fixture-v1.manifest.json`](../examples/fixture-v1.manifest.json).
 
+## Application check
+
+`app-check` needs Linux, rootless Podman 4 or newer and `nsenter` (util-linux). It refuses to run as root. `--manifest`, `--app`, `--workdir` and `--report` must be outside `--root`.
+
+### App profile (`schema_version` 1)
+
+```json
+{
+  "schema_version": 1,
+  "image": "registry.access.redhat.com/ubi9/python-312-minimal:latest",
+  "mount": "/srv/documents",
+  "command": ["python3", "app/server.py"],
+  "port": 8080,
+  "documents": [{"url": "/documents/1", "path": "uploads/invoice.txt"}]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `image` | Image reference. Pulled if not present; its ID is recorded. Pin a digest for repeatable runs |
+| `mount` | Absolute path where the app sees the restored tree; also its working directory |
+| `command` | Arguments after the image; `[]` uses the image's own command |
+| `port` | Port the app listens on, on `127.0.0.1` or all addresses. It is never published on the host |
+| `documents` | 1 to 50 pairs: `GET url` must answer `200` with exactly the bytes the manifest records for `path` |
+
+All fields are required; unknown keys are rejected. Redirects aren't followed.
+
+### Stages
+
+| Stage | Does | Exit 1 when | Exit 2 when |
+|---|---|---|---|
+| `preflight` | Checks user and Podman, creates a scratch directory in `--workdir` | | run as root, no Podman |
+| `image` | Finds or pulls the image | | pull failed or exceeded `--timeout` |
+| `copy` | Copies `--root` into the scratch directory (`cp -a --reflink=auto`) | | unreadable file, disk full, `--timeout` |
+| `start` | Starts the container, waits up to `--start-timeout` for an HTTP answer below 500 | the command can't be started, the app exits or never answers | Podman refused to create the container |
+| `fetch` | Requests every document within `--timeout` in total | the app exits | the fetch itself could not run |
+
+The container and the scratch copy are always removed, also after Ctrl+C or SIGTERM. If that fails, the result is exit 2, even when every document matched.
+
+The checks are `app_running` (path `(application)`) and one `served_sha256` per document. On failure, `application.log_tail` holds the last lines the app logged, so **the report can contain whatever your app logs**.
+
+### Isolation
+
+| Podman option | Why |
+|---|---|
+| `--network=none` | The restored app holds real configuration. It gets loopback only, so it can't reach any other system |
+| `--userns=keep-id --user=<you>` | The app runs as the owner of the restored files, so modes like `0640` behave as on the host |
+| `--cap-drop=all`, `--security-opt=no-new-privileges` | No capabilities, none to gain |
+| `--volume=<copy>:<mount>:rw,Z` | SELinux stays on. `Z` relabels files, which is why the app gets a copy and never your restore |
+| `--timeout` | Podman stops the container by itself if the tool is killed |
+
+Documents are requested through `podman unshare nsenter --net=…`, from inside the container's network namespace. The helper refuses to run in the host's namespace, and the container must still be the same live process afterwards, so another service on the same port can't answer for the app. This limits accidents. It is not a sandbox for hostile data.
+
+**Not covered:** apps that need another service to start, ownership (everything runs as you), and the original SELinux labels.
+
 ## Checks
 
 Each manifest entry gets three checks:
@@ -65,11 +122,13 @@ Each check ends as `passed`, `failed`, `error` (could not be performed, such as 
 
 ## Report (`schema_version` 1)
 
-Top-level fields: `status`, `exit_code`, `scope`, `tool`, `run` (UTC start/finish, duration), `environment` (Python, platform), `snapshot_id`, `manifest` (path, its SHA-256, fixture version), `payload_root`, `error` (execution error, or `null`), `summary` (counts), `checks`, `extra_files`, `warnings` and `not_covered`.
+Top-level fields: `status`, `exit_code`, `scope`, `tool`, `run` (UTC start/finish, duration), `environment` (Python, platform), `snapshot_id`, `manifest` (path, its SHA-256, fixture version), `payload_root`, `error` (execution error, or `null`), `summary` (counts), `checks`, `extra_files`, `warnings` and `not_covered`. `scope` is `file_recovery`, or `application_recovery` for `app-check`.
 
 `drill` adds a `drill` object: `repository` (redacted), `requested_snapshot`, `snapshot` (id, short_id, time, hostname, paths), `restic` (binary, version), `run_dir`, `cleanup` and `stages`. Each stage has `name`, `status` (`passed`, `error` or `skipped`), `duration_seconds`, an optional `detail`, and on restic errors `restic` (command, exit_code, timed_out, stderr_tail).
 
-`not_covered` always lists `owner_group`, `acl`, `xattr`, `selinux_label` and `application_recovery` as `not_run`. A file-level pass proves file recovery only. It doesn't prove application recovery or survival of host loss.
+`app-check` adds an `application` object: `image`, `image_id`, `mount`, `command`, `port`, `profile_sha256`, `podman` (binary, version), `ready_seconds`, `stages`, `log_tail` and `cleanup`.
+
+For `verify` and `drill`, `not_covered` always lists `owner_group`, `acl`, `xattr`, `selinux_label` and `application_recovery` as `not_run`. A file-level pass proves file recovery only. It doesn't prove application recovery or survival of host loss. For `app-check` it lists `file_recovery`, `unlisted_documents`, `external_dependencies`, `owner_group` and `selinux_label`: run `verify` or `drill` as well.
 
 ## Metrics (Prometheus textfile)
 
