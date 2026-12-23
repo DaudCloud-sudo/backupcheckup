@@ -84,6 +84,9 @@ def _copy_tree(source: Path, target: Path, timeout: float) -> None:
 
 
 def _document_result(document: Document, response: dict) -> CheckResult:
+    if not response["attempted"]:
+        detail = f"GET {document.url}: {response['error']}"
+        return CheckResult(document.path, CHECK_DOCUMENT, NOT_RUN, detail=detail)
     status, actual = response["status"], response["sha256"]
     detail = f"GET {document.url}: "
     detail += "no response" if status is None else f"HTTP {status}"
@@ -152,11 +155,11 @@ class _Run:
             )
         return state.pid
 
-    def fetch(self, urls: list[str], timeout: float, moment: str) -> list[dict]:
+    def fetch(self, urls: list[str], deadline: float, moment: str) -> list[dict]:
         """Fetch from the app; its exit is a failure, not a tool error."""
         pid = self.running_pid(moment)
         try:
-            responses = self.podman.fetch(pid, self.profile.port, urls, timeout)
+            responses = self.podman.fetch(pid, self.profile.port, urls, deadline)
         except PodmanError:
             self.running_pid(moment)
             raise
@@ -168,22 +171,24 @@ class _Run:
     def wait_until_ready(self) -> None:
         """Wait for an HTTP answer. Persistent 5xx is judged by the fetch."""
         start = time.monotonic()
+        deadline = start + self.start_timeout
         first = self.profile.documents[0].url
-        remaining = self.start_timeout
+        last = None
         while True:
-            probe = self.fetch([first], remaining, "before it answered")[0]
-            status = probe["status"]
-            elapsed = time.monotonic() - start
-            remaining = self.start_timeout - elapsed - POLL_SECONDS
-            if status is not None and (status < 500 or remaining <= 0):
-                self.outcome.ready_seconds = round(elapsed, 3)
+            probe = self.fetch([first], deadline, "before it answered")[0]
+            if last is None or probe["attempted"]:
+                last = probe
+            remaining = deadline - time.monotonic()
+            answered = last["status"] is not None
+            if answered and (last["status"] < 500 or remaining <= 0):
+                self.outcome.ready_seconds = round(time.monotonic() - start, 3)
                 return
             if remaining <= 0:
                 raise AppFailure(
                     f"no HTTP response on port {self.profile.port} within "
-                    f"{self.start_timeout:.0f}s ({probe['error']})"
+                    f"{self.start_timeout:.0f}s ({last['error']})"
                 )
-            time.sleep(POLL_SECONDS)
+            time.sleep(min(POLL_SECONDS, remaining))
 
     def execute(self, payload_root: Path, scratch: Path) -> None:
         profile, outcome = self.profile, self.outcome
@@ -205,7 +210,8 @@ class _Run:
             self.wait_until_ready()
         with self.stage("fetch"):
             urls = [document.url for document in profile.documents]
-            responses = self.fetch(urls, self.timeout, "while serving documents")
+            deadline = time.monotonic() + self.timeout
+            responses = self.fetch(urls, deadline, "while serving documents")
         outcome.results.append(CheckResult(APP_PATH, CHECK_APP, PASSED))
         for document, response in zip(profile.documents, responses):
             outcome.results.append(_document_result(document, response))
@@ -234,8 +240,13 @@ class _Run:
             except (PodmanError, OSError) as exc:
                 problems.append(str(exc))
         self.outcome.cleanup = "failed" if problems else "removed"
-        if problems and self.outcome.error is None:
-            self.outcome.error = f"cleanup failed: {'; '.join(problems)}"
+        if problems:
+            message = (
+                f"cleanup failed, check container {self.name} and {scratch}: "
+                + "; ".join(problems)
+            )
+            earlier = self.outcome.error
+            self.outcome.error = f"{earlier}; {message}" if earlier else message
 
 
 def run_app_check(

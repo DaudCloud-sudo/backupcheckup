@@ -13,7 +13,7 @@ rhel-recovery-verifier app-check --manifest FILE --root DIR --app FILE --workdir
 ```
 
 - `create-manifest` reads the **source** tree. Run it before the backup, never on restored files. It refuses to overwrite an existing file without `--force` and refuses an output path inside the source.
-- `verify` is read-only. `--manifest` and `--report` must be outside `--root`. `--report` is written atomically (temp file + rename).
+- `verify` is read-only. `--manifest` and `--report` must be outside `--root`. `--report` is written atomically (temp file + rename) and never replaces the manifest.
 - `drill` runs five stages and stops at the first execution error; later stages are marked `skipped`:
 
   | Stage | Does | Error (exit 2) when |
@@ -90,7 +90,7 @@ All fields are required; unknown keys are rejected. Redirects aren't followed.
 
 The container and the scratch copy are always removed, also after Ctrl+C or SIGTERM. If that fails, the result is exit 2, even when every document matched.
 
-The checks are `app_running` (path `(application)`) and one `served_sha256` per document. On failure, `application.log_tail` holds the last lines the app logged, so **the report can contain whatever your app logs**.
+The checks are `app_running` (path `(application)`) and one `served_sha256` per document. A document that was never requested, because the app was not available or the time ran out, is `not_run`. On failure, `application.log_tail` holds the last lines the app logged, so **the report can contain whatever your app logs**.
 
 ### Isolation
 
@@ -100,6 +100,7 @@ The checks are `app_running` (path `(application)`) and one `served_sha256` per 
 | `--userns=keep-id --user=<you>` | The app runs as the owner of the restored files, so modes like `0640` behave as on the host |
 | `--cap-drop=all`, `--security-opt=no-new-privileges` | No capabilities, none to gain |
 | `--volume=<copy>:<mount>:rw,Z` | SELinux stays on. `Z` relabels files, which is why the app gets a copy and never your restore |
+| `--image-volume=ignore` | A volume declared by the image could hide restored files, and the app would serve the image's data instead |
 | `--timeout` | Podman stops the container by itself if the tool is killed |
 
 Documents are requested through `podman unshare nsenter --net=…`, from inside the container's network namespace. The helper refuses to run in the host's namespace, and the container must still be the same live process afterwards, so another service on the same port can't answer for the app. This limits accidents. It is not a sandbox for hostile data.

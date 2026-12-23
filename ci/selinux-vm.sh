@@ -10,7 +10,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 base=https://repo.almalinux.org/almalinux/10/cloud/x86_64/images
 image=AlmaLinux-10-GenericCloud-latest.x86_64.qcow2
 vm=$(mktemp -d)
-trap 'kill "$(cat "$vm/pid" 2>/dev/null)" 2>/dev/null; rm -rf "$vm"' EXIT
+trap 'kill "$(cat "$vm/pid" 2>/dev/null)" 2>/dev/null || true; rm -rf "$vm"' EXIT
 cd "$vm"
 
 echo "== Download and verify the image"

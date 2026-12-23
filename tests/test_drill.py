@@ -324,6 +324,16 @@ class RemoveTreeTests(TempDirTestCase):
         remove_tree(root)
         self.assertFalse(root.exists())
 
+    def test_removes_unreadable_directories_but_leaves_link_targets_alone(self):
+        root, outside = self.tmp / "copy", self.tmp / "outside"
+        write_tree(root)
+        outside.mkdir(mode=0o555)
+        (root / "uploads" / "link").symlink_to(outside)
+        (root / "uploads").chmod(0)
+        remove_tree(root)
+        self.assertFalse(root.exists())
+        self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o555)
+
 
 class RedactTests(unittest.TestCase):
     def test_redacts_userinfo_only(self):

@@ -1,4 +1,5 @@
 import contextlib
+import http.client
 import http.server
 import io
 import json
@@ -16,7 +17,9 @@ from unittest import mock
 
 from support import IS_ROOT, TempDirTestCase, manifest_dict, write_tree
 
+from rhel_recovery_verifier import fetch_helper
 from rhel_recovery_verifier.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
+from rhel_recovery_verifier.report import render_summary
 
 # A stand-in for podman. FAKE_MODE selects the behaviour, FAKE_LOG records
 # every call. "run" stores the mounted directory; the test's HTTP server then
@@ -47,7 +50,7 @@ FAKE_PODMAN = textwrap.dedent(
     elif args[:2] == ["image", "inspect"]:
         print("sha256:feed")
     elif args[0] == "run":
-        if mode == "run_error":
+        if mode.startswith("run_error"):
             fail(125, "Error: invalid mount")
         if mode == "no_command":
             fail(127, "Error: executable file not found")
@@ -68,7 +71,7 @@ FAKE_PODMAN = textwrap.dedent(
         if mode == "crash_slow_logs":
             time.sleep(30)
         sys.stderr.write("Traceback\\nFileNotFoundError: data/catalog.csv\\n")
-    elif args[0] == "rm" and mode == "rm_fail":
+    elif args[0] == "rm" and mode.endswith("rm_fail"):
         fail(125, "Error: container is stuck")
     elif args[0] == "rm" and mode == "crash_slow_rm":
         time.sleep(1.5)
@@ -236,6 +239,7 @@ class AppCheckTests(AppCheckHarness):
             "--security-opt=no-new-privileges",
             "--http-proxy=false",
             "--pull=never",
+            "--image-volume=ignore",
         ):
             self.assertIn(flag, run)
         self.assertFalse([a for a in run if a.startswith(("--publish", "-p"))])
@@ -300,9 +304,13 @@ class AppCheckTests(AppCheckHarness):
         code, report, _ = self.app_check("--start-timeout", "1", behaviour="slow_start")
         self.assertEqual(code, EXIT_FAILED)
         self.assertIn("within 1s (timed out)", report["checks"][0]["detail"])
-        self.app_check("--start-timeout", "9")
-        first_probe = json.loads(self.calls("unshare")[-2][-1])
-        self.assertEqual(first_probe["timeout"], 9)  # all of it, for slow apps
+        self.log.unlink()
+        self.server.requests = 0
+        code, _, _ = self.app_check(behaviour="warming_up")
+        self.assertEqual(code, EXIT_PASSED)
+        probes = [json.loads(call[-1]) for call in self.calls("unshare")[:-1]]
+        self.assertGreater(len(probes), 1)
+        self.assertEqual(len({probe["deadline"] for probe in probes}), 1)
 
     def test_trickling_response_cannot_outlast_the_timeout(self):
         start = time.monotonic()
@@ -310,6 +318,16 @@ class AppCheckTests(AppCheckHarness):
         self.assertLess(time.monotonic() - start, 8)
         self.assertEqual(code, EXIT_FAILED)
         self.assertIn("timed out", report["checks"][2]["detail"])
+
+    def test_documents_never_requested_are_not_reported_as_failed(self):
+        self.write_profile(documents=DOCUMENTS[::-1])
+        code, report, _ = self.app_check(
+            "--timeout", "1", "--start-timeout", "1", behaviour="trickle"
+        )
+        self.assertEqual(code, EXIT_FAILED)
+        self.assertEqual(
+            [c["status"] for c in report["checks"]], ["passed", "failed", "not_run"]
+        )
 
     def test_missing_image_is_pulled(self):
         code, _, _ = self.app_check(mode="pull")
@@ -335,6 +353,22 @@ class AppCheckTests(AppCheckHarness):
         self.assertEqual(report["application"]["cleanup"], "failed")
         self.assertIn("container is stuck", report["error"])
         self.assertEqual(set(self.statuses(report).values()), {"passed"})
+
+    def test_failed_cleanup_is_reported_next_to_an_earlier_error(self):
+        code, report, _ = self.app_check(mode="run_error_rm_fail")
+        self.assertEqual(code, EXIT_ERROR)
+        for text in ("invalid mount", "container is stuck", "rrv-app-check-"):
+            self.assertIn(text, report["error"])
+        self.assertIn(report["error"], render_summary(report))
+
+    def test_report_never_overwrites_an_input(self):
+        for path in (self.manifest, self.profile):
+            with self.subTest(path.name):
+                before = path.read_bytes()
+                code, _, err = self.app_check("--report", str(path))
+                self.assertEqual(code, EXIT_ERROR)
+                self.assertIn("would overwrite the input file", err)
+                self.assertEqual(path.read_bytes(), before)
 
     def test_missing_podman_and_root_are_refused(self):
         code, report, _ = self.app_check("--podman", str(self.tmp / "nope"))
@@ -446,6 +480,42 @@ class RealPodmanTests(AppCheckHarness):
             text=True,
         )
         self.assertEqual(left.stdout.strip(), "")
+
+    def test_volume_declared_by_the_image_cannot_hide_restored_files(self):
+        base = "registry.access.redhat.com/ubi9/python-312-minimal:latest"
+        image = f"localhost/rrv-test-{os.getpid()}"
+
+        def podman(*args):
+            subprocess.run(["podman", *args], check=True, capture_output=True)
+
+        podman("create", f"--name=rrv-test-{os.getpid()}", base)
+        self.addCleanup(podman, "rm", f"rrv-test-{os.getpid()}")
+        change = "--change=VOLUME /srv/app/uploads"
+        podman("commit", change, f"rrv-test-{os.getpid()}", image)
+        self.addCleanup(podman, "rmi", image)
+        self.fake = "podman"
+        self.write_profile(
+            image=image,
+            command=["python3", "-m", "http.server", "8080"],
+            port=8080,
+            documents=[{"url": "/uploads/sample.txt", "path": "uploads/sample.txt"}],
+        )
+        code, report, _ = self.app_check("--start-timeout", "60", uid=os.geteuid())
+        self.assertEqual(code, EXIT_PASSED, report)
+
+
+class FetchHelperTests(unittest.TestCase):
+    def fetch(self, error):
+        target = "http.client.HTTPConnection.request"
+        with mock.patch(target, side_effect=error):
+            return fetch_helper.fetch(8080, "/", time.monotonic() + 5)
+
+    def test_app_problems_are_results_and_local_problems_are_raised(self):
+        for error in (ConnectionRefusedError(), http.client.BadStatusLine("x")):
+            self.assertIn(type(error).__name__, self.fetch(error)["error"])
+        for error in (PermissionError(1, "denied"), OSError(24, "too many files")):
+            with self.assertRaises(OSError):
+                self.fetch(error)
 
 
 class AppProfileTests(AppCheckHarness):

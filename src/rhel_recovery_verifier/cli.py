@@ -62,6 +62,14 @@ def _is_within(path: Path, root: Path) -> bool:
     return any(base == place or base in place.parents for place in locations)
 
 
+def _refuse_overwriting(output: Path | None, label: str, inputs: list[Path]) -> None:
+    """Outputs replace their target: never the manifest or another input."""
+    if output is not None and output.exists():
+        for path in inputs:
+            if output.samefile(path):
+                raise UsageError(f"{label} would overwrite the input file {path}")
+
+
 def _require_directory(path: Path, label: str) -> None:
     if not path.is_dir():
         raise UsageError(f"{label} is not a directory: {path}")
@@ -100,6 +108,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         raise UsageError("--snapshot-id contains unsupported characters")
 
     manifest, manifest_sha256 = load_manifest(manifest_path)
+    _refuse_overwriting(report_path, "--report", [manifest_path])
 
     results = []
     for entry in manifest.entries:
@@ -170,6 +179,11 @@ def _cmd_drill(args: argparse.Namespace) -> int:
         raise UsageError(f"--metrics-file directory does not exist: {metrics_path}")
     manifest_path = Path(args.manifest)
     manifest, manifest_sha256 = load_manifest(manifest_path)
+    for output, label in (
+        (Path(args.report) if args.report else None, "--report"),
+        (metrics_path, "--metrics-file"),
+    ):
+        _refuse_overwriting(output, label, [manifest_path])
 
     restic = Restic(args.restic, args.repo, args.password_file)
     outcome = run_drill(
@@ -243,6 +257,7 @@ def _cmd_app_check(args: argparse.Namespace) -> int:
         raise UsageError("--snapshot-id contains unsupported characters")
     manifest, manifest_sha256 = load_manifest(manifest_path)
     profile, profile_sha256 = load_app_profile(profile_path, manifest)
+    _refuse_overwriting(report_path, "--report", [manifest_path, profile_path])
 
     podman = Podman(args.podman)
     previous = signal.signal(signal.SIGTERM, _exit_on_sigterm)

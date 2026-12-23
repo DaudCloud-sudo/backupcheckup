@@ -12,7 +12,6 @@ import os
 import re
 import shutil
 import stat
-import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -116,20 +115,16 @@ def locate_payload(
     return restore_target / candidates[0]
 
 
-def _make_writable_and_retry(func, path, _exc):
-    parent = os.path.dirname(path)
-    os.chmod(parent, stat.S_IRWXU)
-    if os.path.isdir(path) and not os.path.islink(path):
-        os.chmod(path, stat.S_IRWXU)
-    func(path)
-
-
 def remove_tree(path: Path) -> None:
-    """Remove a restored tree even if restic restored read-only directories."""
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=_make_writable_and_retry)
-    else:  # pragma: no cover - Python < 3.12
-        shutil.rmtree(path, onerror=_make_writable_and_retry)
+    """Remove a tree even if it contains read-only or unreadable directories."""
+    if not path.is_symlink():  # rmtree refuses a symlink; never chmod its target
+        os.chmod(path, stat.S_IRWXU)
+    for current, names, _ in os.walk(path):  # each level before its children
+        for name in names:
+            child = os.path.join(current, name)
+            if not os.path.islink(child):
+                os.chmod(child, stat.S_IRWXU)
+    shutil.rmtree(path)
 
 
 RUN_DIR_RE = re.compile(r"^drill-\d{8}T\d{6}-[a-z0-9_]{8}$")

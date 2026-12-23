@@ -180,7 +180,8 @@ def render_summary(report: dict) -> str:
             if report["payload_root"]:
                 line += f" restored to {report['payload_root']}"
             lines.append(line)
-    if report.get("error") and not stage_error_shown:
+    cleanup_failed = application and application["cleanup"] == "failed"
+    if report.get("error") and (cleanup_failed or not stage_error_shown):
         lines.append(f"ERROR    {report['error']}")
     for check in report["checks"]:
         if check["status"] == PASSED:

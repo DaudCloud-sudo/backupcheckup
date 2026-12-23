@@ -4,11 +4,14 @@ Run as a script by app_check through nsenter, never imported by it, so it
 uses only the standard library and no package imports. The app has no network
 except its own loopback, so the request has to be made from in there.
 
-Usage: fetch_helper.py '{"host_netns": N, "port": N, "urls": [...], "timeout": S}'
-Prints one JSON result per URL. Plain http.client is used on purpose: it
-ignores proxy variables and does not follow redirects.
+Usage: fetch_helper.py '{"host_netns": N, "port": N, "urls": [...], "deadline": T}'
+T is a time.monotonic() value. Prints one JSON result per URL. An answer the
+app got wrong is a result; a problem on our side ends with a non-zero exit.
+Plain http.client is used on purpose: it ignores proxy variables and does not
+follow redirects.
 """
 
+import errno
 import hashlib
 import http.client
 import json
@@ -22,14 +25,15 @@ EXIT_NOT_ISOLATED = 3
 
 
 def on_alarm(_signum, _frame):
-    raise TimeoutError
+    # Python 3.9's socket code reads args[0], so the error needs arguments.
+    raise TimeoutError(errno.ETIMEDOUT, "timed out")
 
 
 def fetch(port, url, deadline):
-    result = {"url": url, "status": None, "sha256": None, "error": None}
+    result = {"attempted": True, "status": None, "sha256": None, "error": None}
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        result["error"] = "timed out"
+        result.update(attempted=False, error="timed out before the request")
         return result
     connection = http.client.HTTPConnection("127.0.0.1", port)
     try:
@@ -48,7 +52,7 @@ def fetch(port, url, deadline):
             result["sha256"] = digest.hexdigest()
     except TimeoutError:
         result["error"] = "timed out"
-    except (OSError, http.client.HTTPException) as exc:
+    except (ConnectionError, http.client.HTTPException) as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
@@ -63,8 +67,8 @@ def main():
         print("refusing to fetch from the host network namespace", file=sys.stderr)
         return EXIT_NOT_ISOLATED
     signal.signal(signal.SIGALRM, on_alarm)
-    deadline = time.monotonic() + request["timeout"]
-    results = [fetch(request["port"], url, deadline) for url in request["urls"]]
+    port, deadline = request["port"], request["deadline"]
+    results = [fetch(port, url, deadline) for url in request["urls"]]
     print(json.dumps(results))
     return 0
 

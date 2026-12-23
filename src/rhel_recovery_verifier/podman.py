@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,6 +98,9 @@ class Podman:
             "--log-driver=k8s-file",
             f"--timeout={max_seconds}",  # backstop if we are killed
             f"--volume={source}:{mount}:rw,Z",
+            # A volume declared by the image could hide restored files below
+            # the mount, and the app would serve the image's data instead.
+            "--image-volume=ignore",
             f"--workdir={mount}",
             image,
             *command,
@@ -118,19 +122,25 @@ class Podman:
         except ValueError:
             raise PodmanError(f"podman inspect: unexpected output {text!r}") from None
 
-    def fetch(self, pid: int, port: int, urls: list[str], timeout: float) -> list[dict]:
-        """GET urls from inside the network namespace of process ``pid``."""
+    def fetch(
+        self, pid: int, port: int, urls: list[str], deadline: float
+    ) -> list[dict]:
+        """GET urls from inside the network namespace of process ``pid``.
+
+        ``deadline`` is a time.monotonic() value; that clock is system-wide.
+        """
         request = {
             "host_netns": os.stat("/proc/self/ns/net").st_ino,
             "port": port,
             "urls": urls,
-            "timeout": timeout,
+            "deadline": deadline,
         }
         helper = str(Path(__file__).with_name("fetch_helper.py"))
         args = ["unshare", "nsenter", f"--net=/proc/{pid}/ns/net"]
         args += [sys.executable, "-I", helper, json.dumps(request)]
-        # The helper keeps its own deadline; the margin covers starting it.
-        output = self._checked(args, timeout + 30, "fetch documents")
+        # The helper keeps the deadline; the margin covers starting it.
+        limit = max(0.0, deadline - time.monotonic()) + 30
+        output = self._checked(args, limit, "fetch documents")
         try:
             results = json.loads(output)
         except ValueError:
