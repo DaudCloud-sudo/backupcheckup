@@ -10,8 +10,10 @@ never logged.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from backupcheckup.process import CommandResult, last_line, run_command
 
@@ -22,6 +24,9 @@ EXIT_MEANINGS = {
     12: "wrong password or no key found",
     130: "interrupted",
 }
+
+
+_SNAPSHOT_ID_RE = re.compile(r"[0-9a-f]{64}")
 
 
 class ResticError(Exception):
@@ -88,6 +93,23 @@ class Restic:
         self.repository = repository
         self.password_file = password_file
 
+    def secret_files(self) -> list[Path]:
+        """Files restic reads its password or repository location from."""
+        names = (
+            self.password_file or os.environ.get("RESTIC_PASSWORD_FILE"),
+            os.environ.get("RESTIC_REPOSITORY_FILE"),
+        )
+        return [Path(name) for name in names if name]
+
+    def local_repository(self) -> Path | None:
+        """The repository directory, or None if it is remote or not found."""
+        name = self.repository or os.environ.get("RESTIC_REPOSITORY") or ""
+        path = Path(name[len("local:") :] if name.startswith("local:") else name)
+        try:
+            return path if name and path.is_dir() else None
+        except OSError:
+            return None
+
     def _base_args(self) -> list[str]:
         args = [self.binary, "--no-lock"]
         if self.repository is not None:
@@ -152,6 +174,8 @@ class Restic:
             raise ResticError(
                 "snapshot lookup: unexpected JSON structure", result
             ) from None
+        if not _SNAPSHOT_ID_RE.fullmatch(snap.id):  # restoring 'latest' is a guess
+            raise ResticError("snapshot lookup: no full snapshot ID returned", result)
         return snap, result
 
     def restore(self, snapshot_id: str, target: str, timeout: float) -> CommandResult:

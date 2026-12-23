@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import signal
 import sys
@@ -20,14 +21,18 @@ from pathlib import Path
 from backupcheckup import __version__
 from backupcheckup.app_check import run_app_check
 from backupcheckup.app_profile import load_app_profile
-from backupcheckup.checks import list_extra_files, verify_entry
+from backupcheckup.checks import (
+    list_extra_files,
+    validate_contract_path,
+    verify_entry,
+)
 from backupcheckup.drill import run_drill
 from backupcheckup.manifest import (
     ManifestError,
     create_manifest,
     load_manifest,
 )
-from backupcheckup.metrics import write_metrics
+from backupcheckup.metrics import write_error_metrics, write_metrics
 from backupcheckup.podman import Podman
 from backupcheckup.report import (
     EXIT_ERROR,
@@ -62,12 +67,27 @@ def _is_within(path: Path, root: Path) -> bool:
     return any(base == place or base in place.parents for place in locations)
 
 
+def _same_place(first: Path, second: Path) -> bool:
+    """Whether both paths name one file, even if it does not exist yet."""
+    try:
+        if first.samefile(second):
+            return True
+    except OSError:  # one is missing or out of reach: compare the locations
+        pass
+    return first.resolve() == second.resolve()
+
+
 def _refuse_overwriting(output: Path | None, label: str, inputs: list[Path]) -> None:
     """Outputs replace their target: never the manifest or another input."""
-    if output is not None and output.exists():
+    if output is not None:
         for path in inputs:
-            if output.samefile(path):
+            if _same_place(output, path):
                 raise UsageError(f"{label} would overwrite the input file {path}")
+
+
+def _require_seconds(value: float, label: str) -> None:
+    if not (math.isfinite(value) and value > 0):
+        raise UsageError(f"{label} must be a number of seconds greater than 0")
 
 
 def _require_directory(path: Path, label: str) -> None:
@@ -104,7 +124,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         )
     if report_path is not None and _is_within(report_path, root):
         raise UsageError("--report must be outside --root (never write there)")
-    if args.snapshot_id is not None and not _SNAPSHOT_RE.match(args.snapshot_id):
+    if args.snapshot_id is not None and not _SNAPSHOT_RE.fullmatch(args.snapshot_id):
         raise UsageError("--snapshot-id contains unsupported characters")
 
     manifest, manifest_sha256 = load_manifest(manifest_path)
@@ -163,29 +183,71 @@ def _print(report: dict, fmt: str) -> int:
     return report["exit_code"]
 
 
-def _cmd_drill(args: argparse.Namespace) -> int:
-    started_at = _now()
-    start = time.monotonic()
-    if not _SNAPSHOT_RE.match(args.snapshot):
-        raise UsageError("--snapshot must be a snapshot ID, ID prefix or 'latest'")
-    if args.timeout <= 0:
-        raise UsageError("--timeout must be greater than 0")
-    if not _NAME_RE.match(args.name):
-        raise UsageError("--name may contain only letters, digits, '.', '_', '-'")
-    if args.keep is not None and args.keep < 1:
-        raise UsageError("--keep must be at least 1")
-    metrics_path = Path(args.metrics_file) if args.metrics_file else None
+def _check_drill_outputs(
+    report_path: Path | None,
+    metrics_path: Path | None,
+    manifest_path: Path,
+    restic: Restic,
+) -> None:
+    """Refuse destinations that would destroy an input, or each other."""
     if metrics_path is not None and not metrics_path.parent.is_dir():
         raise UsageError(f"--metrics-file directory does not exist: {metrics_path}")
+    repository = restic.local_repository()
+    for output, label in ((report_path, "--report"), (metrics_path, "--metrics-file")):
+        _refuse_overwriting(output, label, [manifest_path, *restic.secret_files()])
+        if output and repository and _is_within(output, repository):
+            raise UsageError(f"{label} must be outside the restic repository")
+    if report_path and metrics_path and _same_place(report_path, metrics_path):
+        raise UsageError("--report and --metrics-file must be different files")
+
+
+def _cmd_drill(args: argparse.Namespace) -> int:
+    start = time.monotonic()
+    if not _NAME_RE.fullmatch(args.name):
+        raise UsageError("--name may contain only letters, digits, '.', '_', '-'")
+    restic = Restic(args.restic, args.repo, args.password_file)
+    metrics_path = Path(args.metrics_file) if args.metrics_file else None
+    _check_drill_outputs(
+        Path(args.report) if args.report else None,
+        metrics_path,
+        Path(args.manifest),
+        restic,
+    )
+    try:
+        return _drill(args, restic, metrics_path)
+    except Exception:
+        # Monitoring must not keep showing the result of an earlier drill.
+        if metrics_path is not None:
+            elapsed = time.monotonic() - start
+            try:
+                write_error_metrics(metrics_path, args.name, time.time(), elapsed)
+            except OSError as exc:
+                print(
+                    f"backupcheckup: error: could not write metrics {metrics_path}: "
+                    f"{exc}",
+                    file=sys.stderr,
+                )
+        raise
+
+
+def _drill(args: argparse.Namespace, restic: Restic, metrics_path: Path | None) -> int:
+    started_at = _now()
+    start = time.monotonic()
+    if not _SNAPSHOT_RE.fullmatch(args.snapshot):
+        raise UsageError("--snapshot must be a snapshot ID, ID prefix or 'latest'")
+    _require_seconds(args.timeout, "--timeout")
+    if args.keep is not None and args.keep < 1:
+        raise UsageError("--keep must be at least 1")
+    if args.payload_subdir is not None:
+        try:
+            validate_contract_path(args.payload_subdir)
+        except ValueError:
+            raise UsageError(
+                "--payload-subdir must be a relative path without empty, '.' or "
+                f"'..' parts: {args.payload_subdir!r}"
+            ) from None
     manifest_path = Path(args.manifest)
     manifest, manifest_sha256 = load_manifest(manifest_path)
-    for output, label in (
-        (Path(args.report) if args.report else None, "--report"),
-        (metrics_path, "--metrics-file"),
-    ):
-        _refuse_overwriting(output, label, [manifest_path])
-
-    restic = Restic(args.restic, args.repo, args.password_file)
     outcome = run_drill(
         restic=restic,
         manifest=manifest,
@@ -251,9 +313,9 @@ def _cmd_app_check(args: argparse.Namespace) -> int:
             raise UsageError(f"{label} must be outside --root")
     if ":" in str(workdir.resolve()):
         raise UsageError("--workdir must not contain ':' (Podman volume syntax)")
-    if args.start_timeout <= 0 or args.timeout <= 0:
-        raise UsageError("--start-timeout and --timeout must be greater than 0")
-    if args.snapshot_id is not None and not _SNAPSHOT_RE.match(args.snapshot_id):
+    _require_seconds(args.start_timeout, "--start-timeout")
+    _require_seconds(args.timeout, "--timeout")
+    if args.snapshot_id is not None and not _SNAPSHOT_RE.fullmatch(args.snapshot_id):
         raise UsageError("--snapshot-id contains unsupported characters")
     manifest, manifest_sha256 = load_manifest(manifest_path)
     profile, profile_sha256 = load_app_profile(profile_path, manifest)

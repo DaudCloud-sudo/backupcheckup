@@ -120,9 +120,9 @@ def parse_manifest(data: object) -> Manifest:
         if path in seen:
             raise ManifestError(f"{where}: duplicate path {path!r}")
         seen.add(path)
-        if not isinstance(digest, str) or not _SHA256_RE.match(digest):
+        if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
             raise ManifestError(f"{where}: sha256 must be 64 lowercase hex digits")
-        if not isinstance(mode, str) or not _MODE_RE.match(mode):
+        if not isinstance(mode, str) or not _MODE_RE.fullmatch(mode):
             raise ManifestError(f"{where}: mode must be 4 octal digits, e.g. '0644'")
         entries.append(ManifestEntry(path, digest, int(mode, 8)))
 

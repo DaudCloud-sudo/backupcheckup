@@ -24,12 +24,12 @@ backupcheckup app-check --manifest FILE --root DIR --app FILE --workdir DIR [--s
   | `locate_payload` | Finds the restored copy of the backed-up path (full path or last component) | not found, ambiguous, symlink, or several backup paths without `--payload-subdir` |
   | `verify` | Same checks as `verify` | — (problems found are exit 1) |
 
-  Every restic call uses `--no-lock`, has no terminal (it never prompts) and keeps the last 8 KiB of stderr. Repository and password come from `--repo`/`--password-file` or restic's own environment variables. User:password in repository URLs is redacted in reports. Exit codes 10, 11, 12 and 130 are labelled using restic's documentation. `--cleanup` removes the restored files after verification and keeps the report; a failed cleanup is exit 2.
+  Every restic call uses `--no-lock`, has no terminal (it never prompts) and keeps the last 8 KiB of stderr. Repository and password come from `--repo`/`--password-file` or restic's own environment variables. User:password in repository URLs is redacted in reports. Exit codes 10, 11, 12 and 130 are labelled using restic's documentation. `--cleanup` removes the restored files after verification, also when the drill stops early, and keeps the report; a failed cleanup is exit 2. `--report` and `--metrics-file` are refused if they would replace the manifest, the restic password or repository file, or each other, or if they lie inside a local repository.
 
   Scheduling options:
   - `--keep N` keeps only the newest N run directories in `--workdir`; the current run is always kept. Only real directories named like `drill-YYYYMMDDTHHMMSS-xxxxxxxx` (UTC, so ordering survives daylight-saving changes) are removed. Anything else in the work directory, including symlinks, is never touched. A run that cannot be removed is a warning, not an error.
   - `--name` (default `default`; letters, digits, `.`, `_`, `-`) labels the metrics and is recorded as `drill.name`.
-  - `--metrics-file` writes the metrics below, atomically, mode 0644. Its directory must exist. A failed write is exit 2, and the saved report says so.
+  - `--metrics-file` writes the metrics below, atomically, mode 0644. Its directory must exist. A failed write is exit 2, and the saved report says so. A drill that stops before it can produce a report, for example because the manifest is unreadable, still sets the exit code metric to 2.
 
 ## Manifest (`schema_version` 1)
 
