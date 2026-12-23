@@ -46,6 +46,34 @@ echo "$PRETTY_NAME, SELinux $(getenforce), $(podman --version), $(restic version
 [ "$(getenforce)" = Enforcing ]
 PYTHONPATH=src python3 -m unittest discover -s tests -p test_app_check.py
 ./examples/demo-app.sh
+
+echo "== Scheduled drill: install the systemd units and run them"
+conf=/etc/backupcheckup
+sudo ./systemd/install.sh >/dev/null
+sudo cp -R examples/documents-app /srv/app
+sudo /opt/backupcheckup/bin/backupcheckup create-manifest --source /srv/app \
+  --fixture-version vm -o $conf/app.manifest.json \
+  app/server.py config/app.conf uploads/invoice.txt uploads/contract.txt
+echo test-only | sudo tee $conf/password >/dev/null
+printf '%s\n' "MANIFEST=$conf/app.manifest.json" RESTIC_REPOSITORY=/srv/backup \
+  "RESTIC_PASSWORD_FILE=$conf/password" | sudo tee $conf/app.env >/dev/null
+sudo chgrp backupcheckup $conf/* && sudo chmod 0640 $conf/*
+repo() {
+  sudo restic --quiet --repo /srv/backup --password-file $conf/password "$@"
+  sudo chgrp -R backupcheckup /srv/backup && sudo chmod -R g+rX /srv/backup
+}
+metric() { sudo grep -F "backupcheckup_exit_code{drill=\"app\"} $1" /var/lib/backupcheckup/app/backupcheckup.prom; }
+repo init
+repo backup /srv/app
+sudo systemctl start backupcheckup@app.service || { sudo journalctl -u backupcheckup@app --no-pager | tail -30; exit 1; }
+metric 0
+repo backup --exclude /srv/app/uploads /srv/app
+if sudo systemctl start backupcheckup@app.service; then echo "a bad backup must fail the unit"; exit 1; fi
+metric 1
+sudo systemctl enable --now backupcheckup@app.timer
+systemctl is-active backupcheckup@app.timer
+echo "OK: the unit passed a good backup and failed on a bad one."
+
 echo "== SELinux still $(getenforce)"
 [ "$(getenforce)" = Enforcing ]
 GUEST
