@@ -401,7 +401,10 @@ def _cmd_report(args: argparse.Namespace) -> int:
     if output.exists() and not args.force:
         raise UsageError(f"{output} exists; use --force to replace it")
     page = render_html(report, report_sha256=digest, title=args.title)
-    write_text_atomic(output, page)
+    try:
+        write_text_atomic(output, page)
+    except OSError as exc:
+        raise UsageError(f"cannot write {output}: {exc.strerror}") from None
     _say(f"Wrote {printable(output)}. Open it in a browser to read or print it.")
     return EXIT_PASSED
 

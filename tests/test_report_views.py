@@ -192,6 +192,11 @@ class ReadableTimeTests(TempDirTestCase):
                 "24 December 2026, 00:30 (UTC+01:00)",
             ),
             ("2026-12-24T01:02:03Z", "nonsense", "24 December 2026, 01:02 (UTC)"),
+            (
+                "9999-12-31T23:59:59Z",
+                "2026-12-24T00:10:00+01:00",
+                "31 December 9999, 23:59 (UTC)",
+            ),
             ("yesterday", None, "yesterday"),
             ("", None, "unknown time"),
         ):
@@ -275,9 +280,17 @@ class HtmlReportTests(ReportViewTestCase):
         self.assertIn("would overwrite the input file", err)
         self.assertEqual(self.report.read_bytes(), before)
 
+    def test_a_page_that_cannot_be_written_is_a_clear_error(self):
+        self.verify()
+        self.page = self.tmp / "no-such-dir" / "report.html"
+        code, _, err = self.make_page()
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertIn(f"cannot write {self.page}: No such file or directory", err)
+
     def test_files_that_are_not_reports_are_errors(self):
-        for text in ("", "[]", "{}", '{"schema_version": 1}', "not json", "\x00"):
-            with self.subTest(text):
+        incomplete, deep = '{"schema_version": 1}', "[" * 200_000
+        for text in ("", "[]", "{}", incomplete, "not json", "\x00", deep):
+            with self.subTest(text[:30]):
                 self.report.write_text(text)
                 code, _, err = self.make_page()
                 self.assertEqual(code, EXIT_ERROR)

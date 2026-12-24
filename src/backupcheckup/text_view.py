@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import textwrap
+
 from backupcheckup.checks import ERROR, FAILED, NOT_RUN, PASSED
 from backupcheckup.summary import Problem, Summary, count, summarize
 
+WIDTH = 88
 MAX_PROBLEMS = 20
 MAX_EXTRA_FILES = 5
 
@@ -52,7 +55,8 @@ def render_text(report: dict, *, color: bool = False, saved_to: object = None) -
         lines += ["", paint("1", "What went wrong")]
         lines += _problems(summary, word)
     lines += _notes(summary, paint)
-    lines += ["", f"Not checked: {printable(', '.join(summary.not_checked))}", ""]
+    not_checked = f"Not checked: {printable(', '.join(summary.not_checked))}"
+    lines += ["", *textwrap.wrap(not_checked, WIDTH, break_on_hyphens=False), ""]
     lines.append(paint("1", printable(summary.verdict)))
     result = f"RESULT: {summary.status.upper()} (exit {summary.exit_code})"
     fixture = report["manifest"]["fixture_version"]

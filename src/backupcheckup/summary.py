@@ -99,7 +99,7 @@ def readable_time(value: str, like: str | None = None) -> str:
     except ValueError:
         return value or "unknown time"
     if like:
-        with contextlib.suppress(ValueError):
+        with contextlib.suppress(ValueError, OverflowError):
             moment = moment.astimezone(_parse_time(like).tzinfo)
     offset = moment.strftime("%z")
     zone = "UTC" if offset == "+0000" else f"UTC{offset[:3]}:{offset[3:5]}"
