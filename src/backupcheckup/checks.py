@@ -24,6 +24,8 @@ NOT_RUN = "not_run"
 CHECK_PRESENCE = "required_file"
 CHECK_CONTENT = "sha256"
 CHECK_MODE = "mode"
+CHECK_APP = "app_running"
+CHECK_DOCUMENT = "served_sha256"
 
 _CHUNK_SIZE = 1024 * 1024
 

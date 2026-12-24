@@ -21,13 +21,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backupcheckup.app_profile import AppProfile, Document
-from backupcheckup.checks import FAILED, NOT_RUN, PASSED, CheckResult
+from backupcheckup.checks import (
+    CHECK_APP,
+    CHECK_DOCUMENT,
+    FAILED,
+    NOT_RUN,
+    PASSED,
+    CheckResult,
+)
 from backupcheckup.drill import remove_tree
 from backupcheckup.podman import Podman, PodmanError
 from backupcheckup.process import defer_termination, last_line, run_command
 
-CHECK_APP = "app_running"
-CHECK_DOCUMENT = "served_sha256"
 APP_PATH = "(application)"
 
 STAGES = ("preflight", "image", "copy", "start", "fetch")

@@ -1,27 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="470" viewBox="0 0 1100 470" role="img" aria-label="Terminal output: a good backup passes, a backup missing a folder fails, a wrong password is reported as an error">
-  <rect width="1100" height="470" rx="14" fill="#0d1117"/>
-  <rect width="1100" height="40" rx="14" fill="#161b22"/>
-  <rect y="26" width="1100" height="14" fill="#161b22"/>
-  <circle cx="26" cy="20" r="7" fill="#ff5f56"/>
-  <circle cx="50" cy="20" r="7" fill="#ffbd2e"/>
-  <circle cx="74" cy="20" r="7" fill="#27c93f"/>
-  <text x="550" y="25" fill="#8b949e" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" text-anchor="middle">output of examples/demo.sh · condensed</text>
-  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15.5" fill="#c9d1d9" xml:space="preserve">
-    <text x="24" y="76"><tspan fill="#58a6ff">$</tspan> backupcheckup drill --manifest app.json --snapshot latest --workdir /var/drills</text>
-    <text x="24" y="100">Drill: all 5 stages passed in 1.2s</text>
-    <text x="24" y="124">Checks: 9 passed, 0 failed, 0 error, 0 not run</text>
-    <text x="24" y="148" fill="#3fb950" font-weight="700">RESULT: PASSED (exit 0) fixture=fixture-v1 snapshot=5160d607</text>
-
-    <text x="24" y="190" fill="#8b949e"># next night, the backup job silently excluded uploads/</text>
-    <text x="24" y="214"><tspan fill="#58a6ff">$</tspan> backupcheckup drill --manifest app.json --snapshot latest --workdir /var/drills</text>
-    <text x="24" y="238"><tspan fill="#f85149">FAILED</tspan>   uploads/sample.txt [required_file] (missing)</text>
-    <text x="24" y="262">Checks: 6 passed, 1 failed, 0 error, 2 not run</text>
-    <text x="24" y="286" fill="#f85149" font-weight="700">RESULT: FAILED (exit 1) fixture=fixture-v1 snapshot=b9deafd5</text>
-
-    <text x="24" y="328" fill="#8b949e"># the repository password was rotated, but not on this host</text>
-    <text x="24" y="352"><tspan fill="#58a6ff">$</tspan> backupcheckup drill --manifest app.json --snapshot latest --workdir /var/drills</text>
-    <text x="24" y="376"><tspan fill="#d29922">ERROR</tspan>    stage resolve_snapshot: restic exit 12 (wrong password or no key found)</text>
-    <text x="24" y="400" fill="#d29922" font-weight="700">RESULT: ERROR (exit 2) fixture=fixture-v1</text>
-    <text x="24" y="442"><tspan fill="#58a6ff">$</tspan> <tspan fill="#8b949e">█</tspan></text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="411" viewBox="0 0 1100 411" role="img" aria-label="Terminal output of a failed check: 2 of 3 files present, uploads/sample.txt is missing from the backup, result failed with exit code 1">
+  <rect width="1100" height="411" rx="14" fill="#0f1c19"/>
+  <path d="M0 14A14 14 0 0 1 14 0H1086A14 14 0 0 1 1100 14V42H0Z" fill="#1b2d28"/>
+  <text x="550" y="27" fill="#a9beb8" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" font-size="15" text-anchor="middle">Example output, shortened</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" fill="#dbe7e3" xml:space="preserve">
+    <text x="26" y="78"><tspan fill="#7fe0b8">$</tspan> backupcheckup drill --manifest app.manifest.json --snapshot latest --workdir ~/restore-checks --cleanup</text>
+    <text x="26" y="103" fill="#ffffff" font-weight="700">BackupCheckup restore drill</text>
+    <text x="26" y="141">  Backup        58511f63 from web01, 24 December 2026, 01:02 (UTC+01:00)</text>
+    <text x="26" y="179"><tspan fill="#5fd6a3">  OK      </tspan>Backup restored         in 1.1 s</text>
+    <text x="26" y="204"><tspan fill="#ff8a7d">  FAILED  </tspan>Files present           2 of 3</text>
+    <text x="26" y="229"><tspan fill="#5fd6a3">  OK      </tspan>Content unchanged       2 of 2</text>
+    <text x="26" y="254"><tspan fill="#5fd6a3">  OK      </tspan>Permissions unchanged   2 of 2</text>
+    <text x="26" y="292" fill="#ffffff" font-weight="700">What went wrong</text>
+    <text x="26" y="317"><tspan fill="#ff8a7d">  FAILED  </tspan>uploads/sample.txt: missing from the backup</text>
+    <text x="26" y="355" fill="#ffffff" font-weight="700">1 of 3 listed files did not come back as recorded.</text>
+    <text x="26" y="380" fill="#ff8a7d" font-weight="700">RESULT: FAILED (exit 1) fixture=fixture-v1 snapshot=58511f63</text>
   </g>
 </svg>

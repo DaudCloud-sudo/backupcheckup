@@ -1,10 +1,14 @@
 """Shared helpers for building synthetic fixtures in tests."""
 
+import contextlib
 import hashlib
+import io
 import os
 import tempfile
 import unittest
 from pathlib import Path
+
+from backupcheckup.cli import main
 
 FIXTURE = {
     "config/app.conf": (b"service=documents\n", 0o640),
@@ -36,6 +40,14 @@ def manifest_dict(files=FIXTURE, fixture_version="test-v1") -> dict:
             for rel, (data, mode) in files.items()
         ],
     }
+
+
+def run_cli(*args) -> tuple:
+    """Run a command in this process. Return exit code, stdout and stderr."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main([str(arg) for arg in args])
+    return code, out.getvalue(), err.getvalue()
 
 
 class TempDirTestCase(unittest.TestCase):

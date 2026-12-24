@@ -1,42 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="How it works: record expectations, back up, restore, verify">
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M0 0 L10 5 L0 10 Z" fill="#7f8ea8"/>
-    </marker>
-  </defs>
-  <rect width="1200" height="300" rx="18" fill="#0f172a"/>
-  <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <g fill="#16223a" stroke="#33476b" stroke-width="2">
-      <rect x="30" y="60" width="250" height="150" rx="14"/>
-      <rect x="320" y="60" width="250" height="150" rx="14"/>
-      <rect x="610" y="60" width="250" height="150" rx="14"/>
-      <rect x="900" y="60" width="270" height="150" rx="14" stroke="#3ddc84"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="290" viewBox="0 0 1200 290" role="img" aria-label="Four steps: list the files that matter, back up as usual, restore to a separate folder, get a clear answer">
+  <g font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+    <rect width="1200" height="290" rx="18" fill="#eef3f1"/>
+    <path d="M100 74H1020" stroke="#9fc4b6" stroke-width="4"/>
+    <g fill="#0b5d41"><circle cx="74" cy="74" r="26"/><circle cx="364" cy="74" r="26"/><circle cx="654" cy="74" r="26"/></g>
+    <circle cx="944" cy="74" r="26" fill="#12805a"/>
+    <path d="M1010 64 L1026 74 L1010 84" fill="none" stroke="#9fc4b6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#ffffff" font-size="22" font-weight="700" text-anchor="middle">
+      <text x="74" y="82">1</text><text x="364" y="82">2</text><text x="654" y="82">3</text>
     </g>
-    <g stroke="#7f8ea8" stroke-width="3" marker-end="url(#arrow)">
-      <path d="M284 135 H314"/><path d="M574 135 H604"/><path d="M864 135 H894"/>
+    <path d="M933 75 L941 83 L956 66" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#14201f" font-size="23" font-weight="700">
+      <text x="48" y="146">List what matters</text><text x="338" y="146">Back up as usual</text>
+      <text x="628" y="146">Test restore</text><text x="918" y="146">Clear answer</text>
     </g>
-    <g fill="#ff5a5a" font-size="15" font-weight="700" letter-spacing="1.5">
-      <text x="52" y="94">1 · RECORD</text>
-      <text x="342" y="94">2 · BACK UP</text>
-      <text x="632" y="94">3 · RESTORE</text>
-      <text x="922" y="94" fill="#3ddc84">4 · VERIFY</text>
+    <g fill="#42524f" font-size="17">
+      <text x="48" y="180">Record your important</text><text x="48" y="204">files once, before the</text><text x="48" y="228">backup runs.</text>
+      <text x="338" y="180">Your restic backup</text><text x="338" y="204">stays exactly as it is.</text>
+      <text x="628" y="180">Into a separate folder,</text><text x="628" y="204">never over your</text><text x="628" y="228">live files.</text>
+      <text x="918" y="180">Passed, failed or could</text><text x="918" y="204">not check, with a</text><text x="918" y="228">report you can share.</text>
     </g>
-    <g fill="#ffffff" font-size="22" font-weight="600">
-      <text x="52" y="130">Expected state</text>
-      <text x="342" y="130">Your backup tool</text>
-      <text x="632" y="130">Fresh test directory</text>
-      <text x="922" y="130">One honest answer</text>
-    </g>
-    <g fill="#aab7cc" font-size="16">
-      <text x="52" y="160">SHA-256 + mode of every</text>
-      <text x="52" y="182">required file, before backup</text>
-      <text x="342" y="160">restic stores snapshots</text>
-      <text x="342" y="182">(unchanged workflow)</text>
-      <text x="632" y="160">Never the live system,</text>
-      <text x="632" y="182">never the source data</text>
-      <text x="922" y="160">0 pass · 1 fail · 2 error</text>
-      <text x="922" y="182">+ JSON evidence report</text>
-    </g>
-    <text x="600" y="262" fill="#7f8ea8" font-size="16" text-anchor="middle">Expectations come from the source, never from the restored files under test.</text>
   </g>
 </svg>

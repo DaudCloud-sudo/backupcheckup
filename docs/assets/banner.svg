@@ -1,38 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="backupcheckup: your backup says success, prove you can restore">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b1220"/>
-      <stop offset="1" stop-color="#17233b"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ee0000"/>
-      <stop offset="1" stop-color="#ff5a5a"/>
-    </linearGradient>
-  </defs>
-  <rect width="1200" height="320" rx="18" fill="url(#bg)"/>
-  <g opacity="0.07" stroke="#ffffff" stroke-width="1">
-    <path d="M0 80H1200M0 160H1200M0 240H1200M300 0V320M600 0V320M900 0V320"/>
-  </g>
-
-  <!-- shield with check -->
-  <g transform="translate(92 70)">
-    <path d="M90 0 L176 32 V96 C176 150 138 184 90 200 C42 184 4 150 4 96 V32 Z" fill="none" stroke="url(#accent)" stroke-width="10" stroke-linejoin="round"/>
-    <path d="M52 100 L80 128 L132 72" fill="none" stroke="#3ddc84" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
-
-  <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="330" y="118" fill="#ffffff" font-size="54" font-weight="700">backupcheckup</text>
-    <text x="332" y="166" fill="#c9d4e5" font-size="26">Your backup says “success”. Prove you can restore.</text>
-
-    <g font-size="18" font-weight="600">
-      <rect x="332" y="200" width="186" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
-      <text x="425" y="226" fill="#e6edf7" text-anchor="middle">SHA-256 per file</text>
-      <rect x="532" y="200" width="200" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
-      <text x="632" y="226" fill="#e6edf7" text-anchor="middle">Exact permissions</text>
-      <rect x="746" y="200" width="214" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
-      <text x="853" y="226" fill="#e6edf7" text-anchor="middle">Fails closed</text>
-      <rect x="974" y="200" width="150" height="40" rx="20" fill="#1f2d47" stroke="#33476b"/>
-      <text x="1049" y="226" fill="#e6edf7" text-anchor="middle">Zero deps</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="BackupCheckup: know that your backup really restores">
+  <defs><clipPath id="edge"><rect width="1200" height="360" rx="18"/></clipPath></defs>
+  <g clip-path="url(#edge)" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+    <rect width="1200" height="360" fill="#0b5d41"/>
+    <path d="M700 360 L860 0 H1200 V360 Z" fill="#0a5039"/>
+    <text x="64" y="132" fill="#ffffff" font-size="62" font-weight="700" letter-spacing="-1">BackupCheckup</text>
+    <text x="66" y="192" fill="#ffffff" font-size="28">Know that your backup really restores.</text>
+    <g fill="#c4eadb" font-size="20">
+      <text x="66" y="262">For restic on Linux</text>
+      <text x="66" y="292">Free and open source</text>
     </g>
+    <rect x="766" y="70" width="390" height="330" fill="#063a29"/>
+    <rect x="752" y="56" width="390" height="330" fill="#ffffff"/>
+    <rect x="752" y="56" width="390" height="104" fill="#12805a"/>
+    <circle cx="802" cy="108" r="25" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="3"/>
+    <path d="M790 109 L799 118 L815 99" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="842" y="103" fill="#ffffff" font-size="21" font-weight="700">This backup passed</text>
+    <text x="842" y="130" fill="#ffffff" font-size="21" font-weight="700">its check-up</text>
+    <g font-size="17" fill="#14201f">
+      <text x="776" y="200">Backup restored</text><text x="776" y="246">Files present</text>
+      <text x="776" y="292">Content unchanged</text><text x="776" y="338">Permissions unchanged</text>
+      <g fill="#0b6b4a" font-weight="700" text-anchor="end">
+        <text x="1118" y="200">OK</text><text x="1118" y="246">OK</text><text x="1118" y="292">OK</text><text x="1118" y="338">OK</text>
+      </g>
+    </g>
+    <path d="M776 218H1118M776 264H1118M776 310H1118" stroke="#dbe3e1" stroke-width="1.5"/>
   </g>
 </svg>
