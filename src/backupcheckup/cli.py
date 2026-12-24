@@ -412,8 +412,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="backupcheckup",
-        description="Verify that a restored backup meets a declared recovery contract.",
-        epilog="Exit codes: 0 passed, 1 a required check failed, 2 run incomplete.",
+        description="Find out whether your restic backup really restores.",
+        epilog="Exit codes: 0 passed, 1 failed, 2 could not check.",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -422,7 +422,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     create = sub.add_parser(
         "create-manifest",
-        help="record expected digests and modes from the SOURCE before backup",
+        help="list the files that matter, before the backup",
         description=(
             "Record expected SHA-256 digests and modes from the source tree. "
             "Run this before the backup, never against restored files."
@@ -443,7 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = sub.add_parser(
         "verify",
-        help="check a restored tree against a manifest",
+        help="check files that you restored yourself",
         description="Check a restored tree against a manifest. Read-only.",
     )
     verify.add_argument("--manifest", required=True, help="manifest JSON file")
@@ -464,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     drill = sub.add_parser(
         "drill",
-        help="restore a restic snapshot into a fresh directory and verify it",
+        help="restore a backup into a new folder and check it",
         description=(
             "Resolve a restic snapshot, restore it into a new directory under "
             "--workdir (read-only towards the repository: --no-lock), then "
@@ -532,7 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     app = sub.add_parser(
         "app-check",
-        help="start the restored app in Podman and check the documents it serves",
+        help="start the restored app and check what it serves",
         description=(
             "Start the restored application in a rootless Podman container "
             "without network access, on a private copy of the restored tree, "
