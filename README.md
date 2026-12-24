@@ -28,7 +28,7 @@ BackupCheckup finds out earlier. It restores your [restic](https://restic.net) b
 - **A report to share.** One web page that works offline and prints well, for a client, a manager or your own records.
 - **A test of the app, not only its files.** It can start the restored app, with no network access, and check that it serves the right documents.
 - **A check every day.** Run it from a systemd timer, with metrics for Prometheus alerts.
-- **No risk for your live data.** It restores into a new folder and never writes to your backup repository.
+- **Your live files stay untouched.** It restores into a new folder and never writes to your backup repository.
 
 ## See it work
 
