@@ -130,7 +130,7 @@ def locate_payload(
             return payload
         problem = "is not a directory"
     else:
-        problem = f"is ambiguous: {found}" if found else "not found"
+        problem = f"is ambiguous: {', '.join(found)}" if found else "not found"
     raise DrillError(
         f"restored copy of {snapshot_paths[0]} {problem} under {restore_target}; "
         "choose it with --payload-subdir ('.' if the backup was made from inside "
@@ -286,8 +286,9 @@ def run_drill(
             outcome.extra_files, outcome.warnings = extras, warnings
             presence = [r for r in outcome.results if r.check == CHECK_PRESENCE]
             if all(r.status == FAILED and r.detail == "missing" for r in presence):
+                paths = ", ".join(snap.paths)
                 outcome.warnings.append(
-                    f"none of the listed files is in this backup of {snap.paths} from "
+                    f"none of the listed files is in this backup of {paths} from "
                     f"host {snap.hostname or '?'}. Is it the right one? In a shared "
                     "repository, choose it with --host and --path"
                 )

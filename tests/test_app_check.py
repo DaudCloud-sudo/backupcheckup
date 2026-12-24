@@ -19,7 +19,7 @@ from support import IS_ROOT, TempDirTestCase, manifest_dict, write_tree
 
 from backupcheckup import fetch_helper
 from backupcheckup.cli import EXIT_ERROR, EXIT_FAILED, EXIT_PASSED, main
-from backupcheckup.report import render_summary
+from backupcheckup.text_view import render_text
 
 # A stand-in for podman. FAKE_MODE selects the behaviour, FAKE_LOG records
 # every call. "run" stores the mounted directory; the test's HTTP server then
@@ -359,7 +359,7 @@ class AppCheckTests(AppCheckHarness):
         self.assertEqual(code, EXIT_ERROR)
         for text in ("invalid mount", "container is stuck", "backupcheckup-app-"):
             self.assertIn(text, report["error"])
-        self.assertIn(report["error"], render_summary(report))
+        self.assertIn(report["error"].partition(": ")[2], render_text(report))
 
     def test_report_never_overwrites_an_input(self):
         for path in (self.manifest, self.profile):

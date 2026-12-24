@@ -161,7 +161,7 @@ class VerifyCommandTests(TempDirTestCase):
         (self.root / "uploads/sample.txt").unlink()
         code, out, _ = self.verify()
         self.assertEqual(code, EXIT_FAILED)
-        self.assertIn("FAILED   uploads/sample.txt [required_file]", out)
+        self.assertIn("FAILED  uploads/sample.txt: missing from the backup", out)
         self.assertEqual(self.read_report()["summary"]["not_run"], 2)
 
     def test_changed_content_fails(self):
@@ -169,19 +169,21 @@ class VerifyCommandTests(TempDirTestCase):
         (self.root / "data/records.csv").chmod(0o644)
         code, out, _ = self.verify()
         self.assertEqual(code, EXIT_FAILED)
-        self.assertIn("data/records.csv [sha256]", out)
+        self.assertIn("FAILED  data/records.csv: the content has changed", out)
 
     def test_wrong_mode_fails(self):
         (self.root / "config/app.conf").chmod(0o644)
         code, out, _ = self.verify()
         self.assertEqual(code, EXIT_FAILED)
-        self.assertIn("expected=0640 actual=0644", out)
+        self.assertIn("config/app.conf: permissions are 0644, expected 0640", out)
 
     def test_extra_files_are_listed_but_do_not_fail(self):
         (self.root / "uploads/extra.txt").write_text("x")
         code, out, _ = self.verify()
         self.assertEqual(code, EXIT_PASSED)
-        self.assertIn("EXTRA    uploads/extra.txt", out)
+        self.assertIn(
+            "1 other file in the backup is not on your list: uploads/extra.txt", out
+        )
         self.assertEqual(
             self.read_report()["extra_files"],
             [{"path": "uploads/extra.txt", "type": "file"}],
@@ -251,7 +253,7 @@ class VerifyCommandTests(TempDirTestCase):
         self.assertEqual(code, EXIT_ERROR)
         self.assertIn("RESULT: ERROR (exit 2)", out)  # never shows PASSED
         self.assertNotIn("PASSED", out)
-        self.assertIn("Checks: 9 passed", out)  # the evidence is still shown
+        self.assertIn("Content unchanged       3 of 3", out)  # still shown
         self.assertIn("could not write report", err)
 
     def test_existing_report_is_replaced_atomically(self):

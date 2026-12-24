@@ -6,10 +6,11 @@
 backupcheckup create-manifest --source DIR --fixture-version LABEL -o FILE [--force] PATH...
 backupcheckup verify --manifest FILE --root DIR [--report FILE] [--snapshot-id ID] [--format text|json]
 backupcheckup drill  --manifest FILE --snapshot ID|latest --workdir DIR [--repo REPO] [--password-file F]
-                              [--payload-subdir REL] [--timeout SEC] [--restic BIN] [--report FILE] [--cleanup] [--format text|json]
+                              [--host NAME] [--path DIR] [--payload-subdir REL] [--timeout SEC] [--restic BIN] [--report FILE] [--cleanup] [--format text|json]
                               [--keep N] [--name NAME] [--metrics-file FILE]
 backupcheckup app-check --manifest FILE --root DIR --app FILE --workdir DIR [--start-timeout SEC] [--timeout SEC]
                               [--podman BIN] [--report FILE] [--snapshot-id ID] [--format text|json]
+backupcheckup report REPORT -o FILE [--title TEXT] [--force]
 ```
 
 - `create-manifest` reads the **source** tree. Run it before the backup, never on restored files. It refuses to overwrite an existing file without `--force` and refuses an output path inside the source.
@@ -36,6 +37,12 @@ backupcheckup app-check --manifest FILE --root DIR --app FILE --workdir DIR [--s
   - `--keep N` keeps only the newest N run directories in `--workdir`; the current run and runs still in progress are always kept. Only real directories named like `drill-YYYYMMDDTHHMMSS-xxxxxxxx` (UTC, so ordering survives daylight-saving changes) are removed. Anything else in the work directory, including symlinks, is never touched. A run that cannot be removed is a warning, not an error.
   - `--name` (default `default`; letters, digits, `.`, `_`, `-`) labels the metrics and is recorded as `drill.name`.
   - `--metrics-file` writes the metrics below, atomically, mode 0644. Its directory must exist. A failed write is exit 2, and the saved report says so. A drill that stops before it can produce a report, for example because the manifest is unreadable, still sets the exit code metric to 2.
+
+- `report` turns the JSON report of any check into one web page. It exits `0` when the page was written, **whatever the result of the check was**, so use the exit code of the check itself in scripts. The page has no scripts and loads nothing. It escapes every name and message, and its own policy blocks scripts and network access. It refuses files that are not complete reports or that contradict themselves, never replaces the JSON report, and replaces another file only with `--force`. The page contains host names and paths, and is created readable only by you (mode 0600). It is a view: keep the JSON report as the record.
+
+### Text output
+
+The last line is always `RESULT: PASSED|FAILED|ERROR (exit N)`, followed by `fixture=` and `snapshot=` when known. The text above it is for people and can change between versions: use the exit code or `--format json` in scripts. Colour is used only in a terminal; set `NO_COLOR=1` to turn it off. The text shows the first 20 problems and 5 other files; the JSON report has all of them.
 
 ## Manifest (`schema_version` 1)
 

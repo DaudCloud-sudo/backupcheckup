@@ -199,6 +199,7 @@ class DrillRegressionTests(DrillHarness):
         self.assertEqual(code, EXIT_FAILED)
         self.assertIn("host web01", report["warnings"][0])
         self.assertIn("--host", report["warnings"][0])
+        self.assertNotIn("[", report["warnings"][0])  # paths, not a Python list
 
     def test_stop_signals_stop_restic_clean_up_and_update_metrics(self):
         script = self.tmp / "slow-restic"

@@ -85,7 +85,20 @@ Type "backupcheckup drill --manifest app.json --snapshot latest --workdir drills
 Enter
 Wait+Screen@60s /RESULT: PASSED/
 Sleep 1500ms
-Type `backupcheckup app-check --manifest app.json --root "$RESTORED" --app profile.json --workdir /tmp`
+Type `backupcheckup app-check --manifest app.json --root "$RESTORED" --app profile.json --workdir /tmp --report result.json`
 Enter
 Wait+Screen@90s /RESULT: PASSED .exit 0. fixture=nightly\s+\$/
-Sleep 6s
+Sleep 5s
+Hide
+Type "clear"
+Enter
+Sleep 300ms
+Show
+
+Type "# 6. Turn the result into a page you can share."
+Enter
+Sleep 600ms
+Type `backupcheckup report result.json -o result.html --title "Customer documents"`
+Enter
+Wait+Screen@30s /Wrote result.html/
+Sleep 2500ms

@@ -148,6 +148,8 @@ def read_json_file(path: Path, what: str) -> tuple[object, str]:
         raise ManifestError(f"{what} {path} is not valid UTF-8") from None
     except json.JSONDecodeError as exc:
         raise ManifestError(f"{what} {path} is not valid JSON: {exc}") from None
+    except RecursionError:
+        raise ManifestError(f"{what} {path} is nested too deeply") from None
     return data, hashlib.sha256(raw).hexdigest()
 
 

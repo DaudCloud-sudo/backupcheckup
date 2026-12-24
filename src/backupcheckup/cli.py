@@ -29,10 +29,12 @@ from backupcheckup.checks import (
     verify_entry,
 )
 from backupcheckup.drill import run_drill
+from backupcheckup.html_view import render_html
 from backupcheckup.manifest import (
     ManifestError,
     create_manifest,
     load_manifest,
+    read_json_file,
 )
 from backupcheckup.metrics import write_error_metrics, write_metrics
 from backupcheckup.podman import Podman
@@ -43,11 +45,12 @@ from backupcheckup.report import (
     EXIT_PASSED,
     STATUS_ERROR,
     build_report,
-    printable,
-    render_summary,
     write_json_atomic,
+    write_text_atomic,
 )
 from backupcheckup.restic import Restic
+from backupcheckup.summary import ReportError
+from backupcheckup.text_view import printable, render_text
 
 __all__ = ["EXIT_ERROR", "EXIT_FAILED", "EXIT_PASSED", "main"]
 
@@ -164,19 +167,22 @@ def _fail_output(report: dict, message: str) -> None:
     print(f"backupcheckup: error: {message}", file=sys.stderr)
 
 
-def _write_report(report: dict, report_path: Path | None) -> None:
+def _write_report(report: dict, report_path: Path | None) -> Path | None:
+    """Return where the report was saved, or None."""
     if report_path is None:
-        return
+        return None
     try:
         write_json_atomic(report_path, report)
     except OSError as exc:
         _fail_output(report, f"could not write report {report_path}: {exc}")
+        return None
+    return report_path
 
 
 def _emit(report: dict, report_path: Path | None, fmt: str) -> int:
     """Write the report (if requested), print it and return the exit code."""
-    _write_report(report, report_path)
-    return _print(report, fmt)
+    saved_to = _write_report(report, report_path)
+    return _print(report, saved_to, fmt)
 
 
 def _say(text: str) -> None:
@@ -190,8 +196,17 @@ def _say(text: str) -> None:
         raise OSError(f"could not print the result: {exc.strerror}") from None
 
 
-def _print(report: dict, fmt: str) -> int:
-    _say(json.dumps(report, indent=2) if fmt == "json" else render_summary(report))
+def _use_color() -> bool:
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb":
+        return False
+    return sys.stdout.isatty()
+
+
+def _print(report: dict, saved_to: Path | None, fmt: str) -> int:
+    if fmt == "json":
+        _say(json.dumps(report, indent=2))
+    else:
+        _say(render_text(report, color=_use_color(), saved_to=saved_to))
     return report["exit_code"]
 
 
@@ -296,10 +311,10 @@ def _drill(args: argparse.Namespace, restic: Restic, metrics_path: Path | None) 
     )
     report["drill"]["name"] = args.name
     try:
-        _save_drill(args, report, outcome.run_dir, metrics_path)
+        saved_to = _save_drill(args, report, outcome.run_dir, metrics_path)
     finally:
         outcome.release()
-    return _print(report, args.format)
+    return _print(report, saved_to, args.format)
 
 
 def _save_drill(
@@ -307,18 +322,21 @@ def _save_drill(
     report: dict,
     run_dir: Path | None,
     metrics_path: Path | None,
-) -> None:
+) -> Path | None:
+    """Write the report and the metrics. Return where the report was saved."""
     if args.report:
         report_path = Path(args.report)
     else:
         report_path = None if run_dir is None else run_dir / "report.json"
-    _write_report(report, report_path)
+    saved_to = _write_report(report, report_path)
     if metrics_path is not None:
         try:
             write_metrics(metrics_path, report, args.name, time.time())
         except OSError as exc:
             _fail_output(report, f"could not write metrics {metrics_path}: {exc}")
-            _write_report(report, report_path)  # keep report and result in step
+            # Keep the saved report and the result in step.
+            saved_to = _write_report(report, report_path)
+    return saved_to
 
 
 def _cmd_app_check(args: argparse.Namespace) -> int:
@@ -376,11 +394,26 @@ def _cmd_app_check(args: argparse.Namespace) -> int:
     return _emit(report, report_path, args.format)
 
 
+def _cmd_report(args: argparse.Namespace) -> int:
+    source, output = Path(args.input), Path(args.output)
+    report, digest = read_json_file(source, "report")
+    _refuse_overwriting(output, "--output", [source])
+    if output.exists() and not args.force:
+        raise UsageError(f"{output} exists; use --force to replace it")
+    page = render_html(report, report_sha256=digest, title=args.title)
+    try:
+        write_text_atomic(output, page)
+    except OSError as exc:
+        raise UsageError(f"cannot write {output}: {exc.strerror}") from None
+    _say(f"Wrote {printable(output)}. Open it in a browser to read or print it.")
+    return EXIT_PASSED
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="backupcheckup",
-        description="Verify that a restored backup meets a declared recovery contract.",
-        epilog="Exit codes: 0 passed, 1 a required check failed, 2 run incomplete.",
+        description="Find out whether your restic backup really restores.",
+        epilog="Exit codes: 0 passed, 1 failed, 2 could not check.",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -389,7 +422,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     create = sub.add_parser(
         "create-manifest",
-        help="record expected digests and modes from the SOURCE before backup",
+        help="list the files that matter, before the backup",
         description=(
             "Record expected SHA-256 digests and modes from the source tree. "
             "Run this before the backup, never against restored files."
@@ -410,7 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = sub.add_parser(
         "verify",
-        help="check a restored tree against a manifest",
+        help="check files that you restored yourself",
         description="Check a restored tree against a manifest. Read-only.",
     )
     verify.add_argument("--manifest", required=True, help="manifest JSON file")
@@ -431,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     drill = sub.add_parser(
         "drill",
-        help="restore a restic snapshot into a fresh directory and verify it",
+        help="restore a backup into a new folder and check it",
         description=(
             "Resolve a restic snapshot, restore it into a new directory under "
             "--workdir (read-only towards the repository: --no-lock), then "
@@ -499,7 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     app = sub.add_parser(
         "app-check",
-        help="start the restored app in Podman and check the documents it serves",
+        help="start the restored app and check what it serves",
         description=(
             "Start the restored application in a rootless Podman container "
             "without network access, on a private copy of the restored tree, "
@@ -538,6 +571,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="stdout format (default: text)",
     )
     app.set_defaults(func=_cmd_app_check)
+
+    page = sub.add_parser(
+        "report",
+        help="turn a JSON report into a web page to share or print",
+        description=(
+            "Turn a JSON report into a single web page that needs no network. "
+            "Exit code 0 means that the page was written, whatever the result "
+            "of the check was."
+        ),
+    )
+    page.add_argument("input", metavar="REPORT", help="report.json from any check")
+    page.add_argument("-o", "--output", required=True, help="HTML file to write")
+    page.add_argument("--title", help="name shown on the page, e.g. the customer")
+    page.add_argument(
+        "--force", action="store_true", help="replace an existing output file"
+    )
+    page.set_defaults(func=_cmd_report)
     return parser
 
 
@@ -554,7 +604,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_ERROR
     try:
         return args.func(args)
-    except (UsageError, ManifestError) as exc:
+    except (UsageError, ManifestError, ReportError) as exc:
         print(f"{parser.prog}: error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except OSError as exc:
